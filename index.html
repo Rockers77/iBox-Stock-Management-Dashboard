@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>iBox Stock Management &amp; Inventory Monitoring Dashboard</title>
+  <meta name="description" content="Modern Apple-inspired Stock Management &amp; Inventory Monitoring Dashboard for iBox Lippo Plaza Kendari (X089), area stores, and Distribution Centers with live DOS analytics and real-time local weather." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232B7FFF'/%3E%3Cpath d='M16 7l8 4.5v9L16 25l-8-4.5v-9L16 7z' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M16 16l8-4.5M16 16v9M16 16L8 11.5' stroke='%23fff' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Left Vertical Navigation Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Main Navigation"></aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrapper">
+      <header id="top-header" class="top-header"></header>
+      <main id="page-root" aria-live="polite">
+        <div class="loading-screen">
+          <div class="spinner"></div>
+          <div>Memuat data persediaan &amp; penjualan dari Google Sheets (Dashboard 2)…</div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Product Detail Modal -->
+  <div id="product-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="product-modal-title"></div>
+
+  <!-- Create Stock Request Modal -->
+  <div id="request-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="request-modal-title"></div>
+
+  <!-- Toast Stack -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>

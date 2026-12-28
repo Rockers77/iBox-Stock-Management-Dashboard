@@ -1,0 +1,43 @@
+name: Refresh Google Sheets Data
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-stock-sheets-data
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Sync Stock & Data Sales from Google Sheets (Dashboard 2)
+        env:
+          SPREADSHEET_ID: '1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ'
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: node scripts/sync-sheets.mjs
+
+      - name: Commit & push updated data/sheets.json
+        run: |
+          if git diff --quiet data/sheets.json; then
+            echo "No data changes detected."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sheets.json
+          git commit -m "chore(data): auto-refresh Stock & Data Sales ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+          git push
