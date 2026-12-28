@@ -13,6 +13,7 @@ import {
   getBestSellingRankings,
   getTransferComparisonRows,
   getDosDistributionByCategory,
+  getRecommendedRotationForStore,
 } from '../src/data-engine.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -112,3 +113,24 @@ test('Configurable DOS thresholds dynamically change Stock Health classification
   const dist = getDosDistributionByCategory(strictModel.mainProducts);
   assert.equal(dist.length, 5);
 });
+
+test('Auto-recommended rotation for X235 returns at least 3 urgent items with N/A for X235 sales/DOS', () => {
+  const rec = getRecommendedRotationForStore(model, 'X235', { minCount: 3, defaultCount: 5 });
+  assert.equal(rec.sourceLoc.code, 'X235');
+  assert.ok(rec.defaultItems.length >= 3, 'Must recommend at least 3 items from X235');
+  for (const item of rec.defaultItems) {
+    assert.ok(item.sourceStock > 0, `X235 stock for ${item.sku} must be > 0`);
+    assert.equal(item.sourceSales, null, 'X235 sales must be null (N/A)');
+    assert.equal(item.sourceDos, null, 'X235 DOS must be null (N/A)');
+    assert.ok(item.suggestedReq >= 1 && item.suggestedReq <= item.sourceStock);
+  }
+});
+
+test('Top 10 Best Selling rankings include cross-store stock breakdown for monitoring', () => {
+  const rankings = getBestSellingRankings(model, 'monthly');
+  assert.ok(rankings.devices.length > 0 && rankings.accessories.length > 0);
+  for (const item of [...rankings.devices, ...rankings.accessories]) {
+    assert.ok(item.byLocation && typeof item.byLocation === 'object');
+  }
+});
+

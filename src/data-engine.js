@@ -992,6 +992,10 @@ export function getBestSellingRankings(model, period = 'monthly', customFilter =
     dos: p.dos,
     status: p.status,
     avgDailySales: p.avgDailySales,
+    byLocation: p.byLocation,
+    availableSources: p.availableSources,
+    otherStoresStock: p.otherStoresStock,
+    dcStock: p.dcStock,
   });
 
   const devices = model.mainProducts
@@ -1146,3 +1150,70 @@ export function getTransferComparisonRows(model, product, transferMode = 'store_
 
   return rows;
 }
+
+/**
+ * Computes auto-recommended stock rotation items from a target nearest store (default X235).
+ * Ensures at least minCount (default 3) prioritized items are returned whenever X235 has stock.
+ * Enforces strict separation: X235 sales & DOS remain null (N/A).
+ */
+export function getRecommendedRotationForStore(
+  model,
+  sourceStoreCode = 'X235',
+  { minCount = 3, defaultCount = 5 } = {},
+) {
+  const code = String(sourceStoreCode || 'X235').trim().toUpperCase();
+  const sourceLoc =
+    model.locations.find((l) => l.code === code) ||
+    model.locations.find((l) => l.type === 'other_store') ||
+    null;
+
+  if (!sourceLoc) {
+    return { sourceLoc: null, urgentCandidates: [], allSourceCandidates: [], defaultItems: [] };
+  }
+
+  const allSourceCandidates = model.mainProducts
+    .filter((p) => (p.byLocation[sourceLoc.code]?.actual ?? 0) > 0)
+    .map((p) => {
+      const sourceStock = p.byLocation[sourceLoc.code]?.actual ?? 0;
+      const isUrgent = ['Stockout', 'Shortage', 'Low Stock'].includes(p.status);
+      const suggestedReq = Math.max(1, Math.min(sourceStock, p.shortageQty > 0 ? p.shortageQty : 1));
+      return {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        productGroup: p.productGroup,
+        status: p.status,
+        isUrgent,
+        urgencyScore: p.urgencyScore,
+        mainStock: p.mainStock,
+        mainSales: p.salesLookbackQty,
+        mainDos: p.dos,
+        sourceStock,
+        sourceSales: null, // Strictly N/A (Rule #4)
+        sourceDos: null,   // Strictly N/A (Rule #4)
+        shortageQty: p.shortageQty,
+        suggestedReq,
+      };
+    })
+    .sort((a, b) => {
+      if (a.isUrgent !== b.isUrgent) return a.isUrgent ? -1 : 1;
+      if (b.urgencyScore !== a.urgencyScore) return b.urgencyScore - a.urgencyScore;
+      if (b.mainSales !== a.mainSales) return b.mainSales - a.mainSales;
+      const da = a.mainDos === null ? 9999 : a.mainDos;
+      const db = b.mainDos === null ? 9999 : b.mainDos;
+      if (da !== db) return da - db;
+      return b.sourceStock - a.sourceStock;
+    });
+
+  const urgentCandidates = allSourceCandidates.filter((c) => c.isUrgent);
+  const takeCount = Math.max(minCount, Math.min(defaultCount, urgentCandidates.length || minCount));
+  const defaultItems = allSourceCandidates.slice(0, takeCount);
+
+  return {
+    sourceLoc,
+    urgentCandidates,
+    allSourceCandidates,
+    defaultItems,
+  };
+}
+

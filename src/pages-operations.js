@@ -18,7 +18,7 @@ import {
   actionBadge,
   requestStatusBadge,
 } from './ui-helpers.js';
-import { getTransferComparisonRows } from './data-engine.js';
+import { getTransferComparisonRows, getRecommendedRotationForStore } from './data-engine.js';
 
 /* ============================================================================
    PAGE 4 — STOCK ROTATION & SHORTAGE ANALYSIS
@@ -210,7 +210,42 @@ export function renderRequestPage(state) {
   const { model, ui, requests } = state;
   const rq = ui.request;
 
-  // Candidate products searchable/filterable
+  // Auto-rotation focuses on nearest store X235; other stores/DC can be checked manually below
+  const sourceCode = rq.templateSourceCode || 'X235';
+  const rec = getRecommendedRotationForStore(model, sourceCode, { minCount: 3, defaultCount: 5 });
+  const mainLoc = model.locations.find((l) => l.type === 'main_store') || model.locations[0];
+  const sourceLoc = rec.sourceLoc || model.locations.find((l) => l.code === 'X235') || model.locations[1];
+
+  const store1Label = `${mainLoc?.name || model.meta.mainStoreName} (${mainLoc?.code || model.meta.mainStoreCode})`;
+  const store2Label = `${sourceLoc?.name || sourceCode} (${sourceLoc?.code || sourceCode})`;
+
+  // Resolve draft items in the email template (editable REQ qty)
+  const draftItems = (rq.draftItems || [])
+    .map((d) => {
+      const p = model.products.find((x) => x.sku === d.sku);
+      if (!p) return null;
+      const srcStock = p.byLocation[sourceLoc?.code || 'X235']?.actual ?? 0;
+      return {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        status: p.status,
+        mainStock: p.mainStock,
+        mainSales: p.salesLookbackQty,
+        mainDos: p.dos,
+        sourceStock: srcStock,
+        sourceSales: null, // Strictly N/A
+        sourceDos: null,   // Strictly N/A
+        reqQty: Math.max(1, Math.min(Math.max(1, srcStock), Number(d.reqQty) || 1)),
+      };
+    })
+    .filter(Boolean);
+
+  const selectedSkuSet = new Set(draftItems.map((i) => i.sku));
+  const addableCandidates = rec.allSourceCandidates.filter((c) => !selectedSkuSet.has(c.sku));
+  const meetsMin3 = draftItems.length >= 3;
+
+  // Manual check candidates (Other Stores & DCs)
   const q = String(rq.search || ui.globalSearch || '').trim().toLowerCase();
   const candidates = model.products
     .filter((p) => {
@@ -228,7 +263,6 @@ export function renderRequestPage(state) {
       return b.urgencyScore - a.urgencyScore || b.areaTotalStock - a.areaTotalStock;
     });
 
-  // Resolve selected product
   let selected = model.products.find((p) => p.sku === rq.selectedSku);
   if (!selected) {
     selected =
@@ -248,31 +282,146 @@ export function renderRequestPage(state) {
     rq.historyStatus === 'all' ? requests : requests.filter((r) => r.status === rq.historyStatus);
 
   return `
-    <!-- Top Transfer Mode Toggle + Primary CTA -->
-    <div class="card" style="margin-bottom:18px">
+    <!-- 1. Auto-Recommended Rotation & Email-Ready Request Template (Nearest Store X235) -->
+    <article class="card" style="margin-bottom:18px">
       <div class="card-header">
         <div>
-          <h2 class="card-title">Stock Request — Inter-Store &amp; DC Transfer</h2>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+            <h2 class="card-title">Create Stock Request — Template Email (Auto-Rotasi X235)</h2>
+            <span class="badge ${meetsMin3 ? 'badge-healthy' : 'badge-shortage'}">
+              ${draftItems.length} Item dipilih · ${meetsMin3 ? 'Min. 3 Terpenuhi ✓' : 'Minimal 3 Stock'}
+            </span>
+          </div>
           <p class="card-subtitle">
-            Bandingkan stok antar toko dan Distribution Center · Sales &amp; DOS hanya ditampilkan untuk toko utama (${escapeHtml(model.meta.mainStoreCode)}); toko lain &amp; DC selalu <strong>N/A</strong>
+            Prioritas rotasi otomatis dari toko terdekat <strong>${escapeHtml(store2Label)}</strong> (${fmtInt(rec.urgentCandidates.length)} SKU Stockout/Shortage tersedia di X235).
+            Generate langsung ke <strong>Excel (.xlsx)</strong> atau <strong>PNG</strong> siap kirim email.
           </p>
         </div>
         <div class="filter-group">
-          <div class="segmented" role="group" aria-label="Transfer Mode">
-            <button data-req-mode="store_to_store" class="${rq.mode === 'store_to_store' ? 'active' : ''}">Store to Store</button>
-            <button data-req-mode="store_to_dc" class="${rq.mode === 'store_to_dc' ? 'active' : ''}">Store to DC</button>
-            <button data-req-mode="dc_to_store" class="${rq.mode === 'dc_to_store' ? 'active' : ''}">DC to Store</button>
-          </div>
-          <button id="btn-open-request-modal" class="btn btn-primary" data-quick-request="${escapeHtml(selected?.sku || '')}">
+          <button id="btn-export-req-xlsx" class="btn btn-primary btn-sm" ${!meetsMin3 ? 'disabled title="Pilih minimal 3 stock untuk rotasi"' : ''}>
+            ${ICONS.download} Export Excel (.xlsx)
+          </button>
+          <button id="btn-export-req-png" class="btn btn-soft btn-sm" ${!meetsMin3 ? 'disabled title="Pilih minimal 3 stock untuk rotasi"' : ''}>
+            ${ICONS.download} Export PNG
+          </button>
+          <button id="btn-copy-req-png" class="btn btn-secondary btn-sm" ${!meetsMin3 ? 'disabled title="Pilih minimal 3 stock untuk rotasi"' : ''}>
+            Copy PNG
+          </button>
+          <button id="btn-save-req-batch" class="btn btn-secondary btn-sm" ${!meetsMin3 ? 'disabled title="Pilih minimal 3 stock untuk rotasi"' : ''}>
+            ${ICONS.plus} Save to History
+          </button>
+        </div>
+      </div>
+
+      <!-- Template Controls: Add SKU from X235, Reset Auto Top 5, Open Modal -->
+      <div class="filter-bar">
+        <div class="filter-group" style="flex:1">
+          <select id="req-add-sku-select" class="select" style="max-width:420px;flex:1" aria-label="Tambah SKU dari X235">
+            <option value="">+ Tambah produk yang tersedia di ${escapeHtml(sourceCode)}…</option>
+            ${addableCandidates
+              .slice(0, 120)
+              .map(
+                (c) =>
+                  `<option value="${escapeHtml(c.sku)}">${c.isUrgent ? '[URGENT] ' : ''}${escapeHtml(c.name)} — X089: ${c.mainStock} | ${escapeHtml(sourceCode)}: ${c.sourceStock}</option>`,
+              )
+              .join('')}
+          </select>
+          <button id="btn-add-draft-sku" class="btn btn-soft btn-sm">Tambah ke Template</button>
+        </div>
+        <div class="filter-group">
+          <button id="btn-autofill-x235" class="btn btn-secondary btn-sm">Auto-Fill Rekomendasi X235</button>
+          <button id="btn-open-request-modal" class="btn btn-primary btn-sm" data-open-template-modal="true">
             ${ICONS.plus} Create Stock Request
           </button>
+        </div>
+      </div>
+
+      <!-- Exact Live Email Template Preview (Black 2-Row Merged Header + Green #92D050 REQ) -->
+      <div class="email-template-wrap">
+        <table class="email-template-table" aria-label="Email Stock Request Template Preview">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:36%">Article Description</th>
+              <th colspan="3">${escapeHtml(store1Label)}</th>
+              <th colspan="3">${escapeHtml(store2Label)}</th>
+              <th rowspan="2" class="req-col">REQ</th>
+              <th rowspan="2" class="action-col" title="Hapus baris">×</th>
+            </tr>
+            <tr>
+              <th>Stock</th>
+              <th>Sales</th>
+              <th>Dos</th>
+              <th>Stock</th>
+              <th>Sales</th>
+              <th>Dos</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              draftItems.length === 0
+                ? `<tr><td colspan="9" style="padding:24px;color:var(--text-muted)">Belum ada produk di template. Klik <strong>Auto-Fill Rekomendasi X235</strong> atau tambah produk di atas.</td></tr>`
+                : draftItems
+                    .map(
+                      (it) => `
+                  <tr>
+                    <td>
+                      <div style="font-weight:650">${escapeHtml(it.name)}</div>
+                      <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(it.sku)} · ${escapeHtml(it.category)} · ${escapeHtml(it.status)}</div>
+                    </td>
+                    <td><strong>${fmtInt(it.mainStock)}</strong></td>
+                    <td>${fmtInt(it.mainSales)}</td>
+                    <td>${it.mainDos !== null ? fmtDec(it.mainDos, 1) : '<span class="na-text">N/A</span>'}</td>
+                    <td><strong style="color:var(--healthy-fg)">${fmtInt(it.sourceStock)}</strong></td>
+                    <td><span class="na-text">N/A</span></td>
+                    <td><span class="na-text">N/A</span></td>
+                    <td class="req-col">
+                      <input
+                        type="number"
+                        class="req-qty-input"
+                        min="1"
+                        max="${Math.max(1, it.sourceStock)}"
+                        value="${it.reqQty}"
+                        data-draft-qty="${escapeHtml(it.sku)}"
+                        aria-label="REQ quantity for ${escapeHtml(it.name)}"
+                      />
+                    </td>
+                    <td>
+                      <button class="btn-remove-row" data-remove-draft="${escapeHtml(it.sku)}" title="Hapus dari template">×</button>
+                    </td>
+                  </tr>
+                `,
+                    )
+                    .join('')
+            }
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11.5px;color:var(--text-muted);flex-wrap:wrap;gap:8px">
+        <span>* Kolom <strong>Sales</strong> &amp; <strong>Dos</strong> pada ${escapeHtml(sourceCode)} ditampilkan <strong>N/A</strong> sesuai aturan data (hanya stok aktual yang tersedia).</span>
+        <span>Total REQ: <strong style="color:var(--text-primary)">${fmtInt(draftItems.reduce((s, i) => s + i.reqQty, 0))} unit</strong> dari ${draftItems.length} SKU</span>
+      </div>
+    </article>
+
+    <!-- 2. Manual Stock Check — Other Stores & Distribution Centers (X148, BI42, BI07) -->
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Cek Manual Stok Toko Lain &amp; Distribution Center</h2>
+          <p class="card-subtitle">
+            Pengecekan manual stok untuk <strong>X148 (Buton)</strong>, <strong>BI42 (DC Kendari)</strong>, <strong>BI07 (DC Makassar)</strong>, dan <strong>X235</strong> · Sales &amp; DOS toko lain/DC selalu <strong>N/A</strong>
+          </p>
+        </div>
+        <div class="segmented" role="group" aria-label="Transfer Mode">
+          <button data-req-mode="store_to_store" class="${rq.mode === 'store_to_store' ? 'active' : ''}">Store to Store</button>
+          <button data-req-mode="store_to_dc" class="${rq.mode === 'store_to_dc' ? 'active' : ''}">Store to DC</button>
+          <button data-req-mode="dc_to_store" class="${rq.mode === 'dc_to_store' ? 'active' : ''}">DC to Store</button>
         </div>
       </div>
 
       <!-- Product Search & Filters -->
       <div class="filter-bar">
         <div class="filter-group" style="flex:1">
-          <input id="req-search" class="input" type="search" placeholder="Search product to check transfer availability…" value="${escapeHtml(rq.search)}" style="width:260px" />
+          <input id="req-search" class="input" type="search" placeholder="Cari produk untuk cek manual di toko/DC lain…" value="${escapeHtml(rq.search)}" style="width:260px" />
           <select id="req-category" class="select">
             <option value="all" ${rq.category === 'all' ? 'selected' : ''}>All Categories</option>
             <option value="Device" ${rq.category === 'Device' ? 'selected' : ''}>All Device</option>
@@ -305,20 +454,19 @@ export function renderRequestPage(state) {
       ${
         selected
           ? `
-        <!-- Selected Product Need & Recommendation Banner -->
         <div class="info-banner" style="background:var(--bg-surface-subtle);border-color:var(--border-soft);color:var(--text-primary)">
           <div>
-            <div style="font-size:14.5px;font-weight:700">${escapeHtml(selected.name)} <span style="font-weight:500;color:var(--text-muted)">(${escapeHtml(selected.sku)})</span></div>
-            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">
-              Main Store Stock: <strong>${fmtInt(selected.mainStock)}</strong> ·
-              Required Stock: <strong>${selected.requiredStock !== null ? fmtInt(selected.requiredStock) : 'N/A'}</strong> ·
-              Shortage Qty: <strong style="color:var(--stockout-fg)">${fmtInt(selected.shortageQty)}</strong> ·
-              Status: ${statusBadge(selected.status)}
+            <div style="font-size:14px;font-weight:700">${escapeHtml(selected.name)} <span style="font-weight:500;color:var(--text-muted)">(${escapeHtml(selected.sku)})</span></div>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:3px">
+              Main Stock: <strong>${fmtInt(selected.mainStock)}</strong> ·
+              Required: <strong>${selected.requiredStock !== null ? fmtInt(selected.requiredStock) : 'N/A'}</strong> ·
+              Shortage: <strong style="color:var(--stockout-fg)">${fmtInt(selected.shortageQty)}</strong> ·
+              ${statusBadge(selected.status)}
             </div>
           </div>
           <div style="text-align:right">
-            <div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">Recommended Source</div>
-            <div style="font-size:13px;font-weight:700;color:var(--blue-600);margin-top:2px">
+            <div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">Available Source</div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--blue-600);margin-top:2px">
               ${
                 recommendedSource
                   ? `${escapeHtml(recommendedSource.code)} — ${escapeHtml(recommendedSource.name)} (${fmtInt(recommendedSource.stock)} avail)`
@@ -328,7 +476,6 @@ export function renderRequestPage(state) {
           </div>
         </div>
 
-        <!-- Required Table Format: Store / DC Name | Stock | Sales | DOS -->
         <div class="table-scroll">
           <table class="data-table">
             <thead>
@@ -337,7 +484,7 @@ export function renderRequestPage(state) {
                 <th class="num">Stock</th>
                 <th class="num">Sales</th>
                 <th class="num">DOS</th>
-                <th style="text-align:right">Availability / Action</th>
+                <th style="text-align:right">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -348,8 +495,8 @@ export function renderRequestPage(state) {
                   <td>
                     <div style="display:flex;align-items:center;gap:8px">
                       <strong>${escapeHtml(row.name)}</strong>
-                      <span class="badge badge-no-dot ${row.isMain ? 'badge-blue' : row.type === 'dc' ? 'badge-overstock' : 'badge-na'}">
-                        ${row.isMain ? 'Main Store' : row.type === 'dc' ? 'DC' : 'Other Store'} · ${escapeHtml(row.code)}
+                      <span class="badge badge-no-dot ${row.isMain ? 'badge-blue' : row.code === 'X235' ? 'badge-healthy' : row.type === 'dc' ? 'badge-overstock' : 'badge-na'}">
+                        ${row.isMain ? 'Main Store' : row.code === 'X235' ? 'Nearest · Auto' : row.type === 'dc' ? 'DC · Manual' : 'Store · Manual'} · ${escapeHtml(row.code)}
                       </span>
                     </div>
                   </td>
@@ -360,9 +507,11 @@ export function renderRequestPage(state) {
                     ${
                       row.isMain
                         ? `<span style="font-size:12px;color:var(--text-muted)">Requesting Store</span>`
-                        : row.canSupply
-                          ? `<button class="btn btn-soft btn-sm" data-quick-request="${escapeHtml(selected.sku)}" data-source-code="${escapeHtml(row.code)}">Request from ${escapeHtml(row.code)}</button>`
-                          : `<span class="badge badge-na badge-no-dot">Out of Stock</span>`
+                        : row.code === 'X235' && row.canSupply
+                          ? `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(selected.sku)}">+ Add to X235 Template</button>`
+                          : row.canSupply
+                            ? `<button class="btn btn-secondary btn-sm" data-quick-request="${escapeHtml(selected.sku)}" data-source-code="${escapeHtml(row.code)}">Manual Request (${escapeHtml(row.code)})</button>`
+                            : `<span class="badge badge-na badge-no-dot">Out of Stock</span>`
                     }
                   </td>
                 </tr>
@@ -373,11 +522,11 @@ export function renderRequestPage(state) {
           </table>
         </div>
       `
-          : `<div class="empty-state"><h4>Pilih produk untuk melihat ketersediaan stok antar toko &amp; DC</h4></div>`
+          : `<div class="empty-state"><h4>Pilih produk untuk cek stok manual antar toko &amp; DC</h4></div>`
       }
     </div>
 
-    <!-- Request History -->
+    <!-- 3. Request History -->
     <article class="card">
       <div class="card-header">
         <div>

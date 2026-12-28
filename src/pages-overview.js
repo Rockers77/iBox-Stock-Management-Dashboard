@@ -690,6 +690,131 @@ export function renderBestSellingPage(state) {
         ${renderBestSellingTable(rankings.accessories, 'accessories')}
       </article>
     </section>
+
+    <!-- Cross-Store Stock Monitoring Charts Beneath Top 10 -->
+    <section class="two-col-grid" style="margin-top:18px">
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Bagan Stok Toko Lain &amp; DC — Top 10 Device</h2>
+            <p class="card-subtitle">Monitoring cepat ketersediaan produk Device terlaris di X089, X235 (terdekat), X148, dan DC</p>
+          </div>
+        </div>
+        <div class="chart-wrap-tall">
+          <canvas id="chart-bs-device-stores"></canvas>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Bagan Stok Toko Lain &amp; DC — Top 10 Accessories</h2>
+            <p class="card-subtitle">Monitoring cepat ketersediaan produk Accessories terlaris di X089, X235 (terdekat), X148, dan DC</p>
+          </div>
+        </div>
+        <div class="chart-wrap-tall">
+          <canvas id="chart-bs-acc-stores"></canvas>
+        </div>
+      </article>
+    </section>
+
+    <!-- Quick Cross-Store Availability Matrix for Top 10 -->
+    ${renderTop10CrossStoreMatrix(model, rankings, ui.bestSellingMatrixTab || 'device')}
+  `;
+}
+
+function renderTop10CrossStoreMatrix(model, rankings, activeTab) {
+  const rows = activeTab === 'accessories' ? rankings.accessories : rankings.devices;
+  const emptyMainCount = rows.filter((r) => r.currentStock === 0).length;
+
+  return `
+    <article class="card" style="margin-top:18px">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Quick Stock Check — Top 10 di Seluruh Toko &amp; DC</h2>
+          <p class="card-subtitle">
+            Deteksi cepat toko penyedia apabila stok produk laris kosong di ${escapeHtml(model.meta.mainStoreCode)}
+            ${emptyMainCount > 0 ? `· <strong style="color:var(--stockout-fg)">${emptyMainCount} produk sedang Stockout di toko utama</strong>` : '· Semua produk Top 10 tersedia di toko utama'}
+          </p>
+        </div>
+        <div class="segmented" role="tablist">
+          <button data-bs-matrix-tab="device" class="${activeTab === 'device' ? 'active' : ''}">Top 10 Device</button>
+          <button data-bs-matrix-tab="accessories" class="${activeTab === 'accessories' ? 'active' : ''}">Top 10 Accessories</button>
+        </div>
+      </div>
+
+      ${
+        rows.length === 0
+          ? `<div class="empty-state"><h4>Belum ada data Top 10 untuk periode ini</h4></div>`
+          : `<div class="table-scroll">
+               <table class="data-table compact">
+                 <thead>
+                   <tr>
+                     <th style="width:42px">Rank</th>
+                     <th>Product Name</th>
+                     <th class="num">Sales</th>
+                     ${model.locations
+                       .map(
+                         (l) =>
+                           `<th class="num" title="${escapeHtml(l.rawName)}">${escapeHtml(l.code)}<div style="font-size:9.5px;font-weight:500;text-transform:none">${l.code === 'X089' ? 'Main' : l.code === 'X235' ? 'Terdekat' : l.type === 'dc' ? 'DC' : 'Store'}</div></th>`,
+                       )
+                       .join('')}
+                     <th>Ketersediaan Area</th>
+                     <th style="text-align:right">Aksi Cepat</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   ${rows
+                     .map((r) => {
+                       const x235Stock = r.byLocation?.['X235']?.actual ?? 0;
+                       const availOther = model.locations
+                         .filter((l) => l.code !== model.meta.mainStoreCode && (r.byLocation?.[l.code]?.actual ?? 0) > 0)
+                         .map((l) => `${l.code} (${fmtInt(r.byLocation[l.code].actual)})`);
+                       return `
+                         <tr class="clickable" data-open-product="${escapeHtml(r.sku)}">
+                           <td><span class="rank-pill ${r.rank <= 3 ? 'top-3' : ''}">#${r.rank}</span></td>
+                           <td>
+                             <div class="product-cell-name" title="${escapeHtml(r.name)}">${escapeHtml(r.name)}</div>
+                             <div class="product-cell-sku">${escapeHtml(r.category)} · ${escapeHtml(r.sku)}</div>
+                           </td>
+                           <td class="num"><strong style="color:var(--blue-600)">${fmtInt(r.salesQty)}</strong></td>
+                           ${model.locations
+                             .map((l) => {
+                               const qty = r.byLocation?.[l.code]?.actual ?? 0;
+                               if (l.code === model.meta.mainStoreCode) {
+                                 return `<td class="num">${qty === 0 ? `<span class="stock-zero-pill">0</span>` : `<strong>${fmtInt(qty)}</strong>`}</td>`;
+                               }
+                               if (qty > 0 && r.currentStock === 0) {
+                                 return `<td class="num"><span class="stock-avail-pill">${fmtInt(qty)}</span></td>`;
+                               }
+                               return `<td class="num" style="${qty > 0 ? 'font-weight:650' : 'color:var(--text-muted)'}">${fmtInt(qty)}</td>`;
+                             })
+                             .join('')}
+                           <td style="font-size:11.5px">
+                             ${
+                               availOther.length
+                                 ? `<span style="color:var(--healthy-fg);font-weight:600">${escapeHtml(availOther.join(' · '))}</span>`
+                                 : `<span style="color:var(--text-muted)">Kosong di semua toko &amp; DC</span>`
+                             }
+                           </td>
+                           <td style="text-align:right">
+                             ${
+                               x235Stock > 0
+                                 ? `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(r.sku)}">+ Request X235</button>`
+                                 : availOther.length > 0
+                                   ? `<button class="btn btn-secondary btn-sm" data-manual-check-sku="${escapeHtml(r.sku)}">Cek Manual</button>`
+                                   : `<span class="badge badge-na badge-no-dot">Order HQ</span>`
+                             }
+                           </td>
+                         </tr>
+                       `;
+                     })
+                     .join('')}
+                 </tbody>
+               </table>
+             </div>`
+      }
+    </article>
   `;
 }
 

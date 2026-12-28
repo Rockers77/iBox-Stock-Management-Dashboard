@@ -11,6 +11,7 @@ import {
   getBestSellingRankings,
   getStockVsSalesTrend,
   getDosDistributionByCategory,
+  getRecommendedRotationForStore,
 } from './data-engine.js';
 import { fetchRealtimeWeather, searchWeatherCities } from './weather-service.js';
 import {
@@ -18,7 +19,13 @@ import {
   createStockRequest,
   updateStockRequestStatus,
 } from './requests-store.js';
-import { exportToCsv, exportToExcel } from './export-utils.js';
+import {
+  exportToCsv,
+  exportToExcel,
+  exportStockRequestTemplateExcel,
+  exportStockRequestTemplatePng,
+  copyStockRequestTemplatePng,
+} from './export-utils.js';
 import { ICONS } from './icons.js';
 import {
   escapeHtml,
@@ -78,6 +85,7 @@ const state = {
     trendGranularity: 'daily',
     trendCategory: 'all',
     bestSellingPeriod: 'monthly',
+    bestSellingMatrixTab: 'device',
     monitoring: {
       search: '',
       group: 'all',
@@ -95,6 +103,9 @@ const state = {
     },
     request: {
       mode: 'store_to_store',
+      templateSourceCode: 'X235',
+      draftItems: [],
+      draftInitialized: false,
       search: '',
       category: 'all',
       selectedSku: '',
@@ -156,6 +167,19 @@ async function loadWeather() {
   renderHeader();
 }
 
+function resetDraftToRecommendedX235() {
+  if (!state.model) return;
+  const rec = getRecommendedRotationForStore(state.model, state.ui.request.templateSourceCode || 'X235', {
+    minCount: 3,
+    defaultCount: 5,
+  });
+  state.ui.request.draftItems = rec.defaultItems.map((it) => ({
+    sku: it.sku,
+    reqQty: it.suggestedReq,
+  }));
+  state.ui.request.draftInitialized = true;
+}
+
 function rebuildModel() {
   if (!state.parsed) return;
   state.model = buildInventoryModel(state.parsed, state.settings, {
@@ -164,6 +188,9 @@ function rebuildModel() {
   });
   if (!state.ui.selectedMonth && state.model.meta.availableMonths.length) {
     state.ui.selectedMonth = state.model.meta.availableMonths[0];
+  }
+  if (!state.ui.request.draftInitialized) {
+    resetDraftToRecommendedX235();
   }
 }
 
@@ -377,6 +404,7 @@ function renderPage() {
       break;
     case 'bestselling':
       root.innerHTML = renderBestSellingPage(state);
+      mountBestSellingCharts();
       break;
     case 'rotation':
       root.innerHTML = renderRotationPage(state);
@@ -564,6 +592,254 @@ function mountStoreComparisonChart() {
         y: { grid: { color: 'rgba(148, 174, 210, 0.16)' }, ticks: { color: '#7a8ca6' } },
       },
     },
+  });
+}
+
+function mountBestSellingCharts() {
+  if (typeof window.Chart === 'undefined' || !state.model) return;
+  const rankings = getBestSellingRankings(state.model, state.ui.bestSellingPeriod, {
+    search: state.ui.globalSearch,
+  });
+
+  const locationColors = {
+    X089: '#2b7fff',
+    X235: '#10b981',
+    X148: '#60a5fa',
+    BI42: '#f59e0b',
+    BI07: '#818cf8',
+  };
+
+  const renderChart = (canvasId, chartKey, rows) => {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || !rows.length) return;
+    const labels = rows.map((r) => {
+      const shortName = r.name.length > 26 ? r.name.slice(0, 25) + '…' : r.name;
+      return r.currentStock === 0 ? `⚠ #${r.rank} ${shortName}` : `#${r.rank} ${shortName}`;
+    });
+
+    const datasets = state.model.locations.map((loc, idx) => ({
+      label:
+        loc.code === 'X089'
+          ? 'X089 (Main)'
+          : loc.code === 'X235'
+            ? 'X235 (Terdekat)'
+            : `${loc.code} (${loc.type === 'dc' ? 'DC' : 'Store'})`,
+      data: rows.map((r) => r.byLocation?.[loc.code]?.actual ?? 0),
+      backgroundColor: locationColors[loc.code] || ['#2b7fff', '#10b981', '#60a5fa', '#f59e0b', '#818cf8'][idx % 5],
+      borderRadius: 4,
+      maxBarThickness: 18,
+    }));
+
+    state.charts[chartKey] = new window.Chart(canvas.getContext('2d'), {
+      type: 'bar',
+      data: { labels, datasets },
+      options: {
+        indexAxis: 'y',
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'top',
+            align: 'end',
+            labels: { usePointStyle: true, boxWidth: 8, padding: 12, font: { size: 11 } },
+          },
+          tooltip: {
+            backgroundColor: '#142033',
+            cornerRadius: 11,
+            padding: 10,
+          },
+        },
+        scales: {
+          x: {
+            stacked: true,
+            beginAtZero: true,
+            grid: { color: 'rgba(148, 174, 210, 0.16)' },
+            ticks: { color: '#7a8ca6', font: { size: 11 } },
+          },
+          y: {
+            stacked: true,
+            grid: { display: false },
+            ticks: {
+              color: (ctx) => (String(ctx.tick?.label || '').startsWith('⚠') ? '#c82834' : '#142033'),
+              font: { size: 11, weight: 600 },
+            },
+          },
+        },
+      },
+    });
+  };
+
+  renderChart('chart-bs-device-stores', 'bsDeviceStores', rankings.devices);
+  renderChart('chart-bs-acc-stores', 'bsAccStores', rankings.accessories);
+}
+
+function buildCurrentTemplatePayload() {
+  if (!state.model) return null;
+  const sourceCode = state.ui.request.templateSourceCode || 'X235';
+  const mainLoc = state.model.locations.find((l) => l.type === 'main_store') || state.model.locations[0];
+  const sourceLoc = state.model.locations.find((l) => l.code === sourceCode) || state.model.locations[1];
+
+  const items = (state.ui.request.draftItems || [])
+    .map((d) => {
+      const p = state.model.products.find((x) => x.sku === d.sku);
+      if (!p) return null;
+      const srcStock = p.byLocation[sourceLoc?.code || 'X235']?.actual ?? 0;
+      return {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        mainStock: p.mainStock,
+        mainSales: p.salesLookbackQty,
+        mainDos: p.dos,
+        sourceStock: srcStock,
+        sourceSales: null,
+        sourceDos: null,
+        reqQty: Math.max(1, Math.min(Math.max(1, srcStock), Number(d.reqQty) || 1)),
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    mainLoc,
+    sourceLoc,
+    store1Label: `${mainLoc?.name || state.model.meta.mainStoreName} (${mainLoc?.code || state.model.meta.mainStoreCode})`,
+    store2Label: `${sourceLoc?.name || sourceCode} (${sourceLoc?.code || sourceCode})`,
+    items,
+  };
+}
+
+function saveTemplateBatchToHistory(notes = '', requestDate = new Date().toISOString().slice(0, 10)) {
+  const payload = buildCurrentTemplatePayload();
+  if (!payload || payload.items.length < 3) {
+    showToast('Minimal 3 produk diperlukan untuk rotasi stok X235.');
+    return false;
+  }
+  let latestList = state.requests;
+  for (const it of payload.items) {
+    const res = createStockRequest({
+      transferMode: 'store_to_store',
+      requestingStoreCode: payload.mainLoc?.code || state.model.meta.mainStoreCode,
+      requestingStoreName: payload.mainLoc?.name || state.model.meta.mainStoreName,
+      sourceStoreCode: payload.sourceLoc?.code || 'X235',
+      sourceStoreName: payload.sourceLoc?.name || 'X235',
+      sku: it.sku,
+      productName: it.name,
+      category: it.category,
+      availableStock: it.sourceStock,
+      requestedQty: it.reqQty,
+      requestDate,
+      notes: notes || `Batch rotasi dari ${payload.sourceLoc?.code || 'X235'} (${payload.items.length} SKU)`,
+    });
+    latestList = res.list;
+  }
+  state.requests = latestList;
+  renderAll();
+  showToast(`${payload.items.length} item Stock Request (${payload.sourceLoc?.code}) disimpan ke History.`);
+  return true;
+}
+
+function openTemplateRequestModal() {
+  const modal = document.getElementById('request-modal');
+  const payload = buildCurrentTemplatePayload();
+  if (!modal || !payload) return;
+  closeModal('product-modal');
+
+  const meetsMin3 = payload.items.length >= 3;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  modal.innerHTML = `
+    <div class="modal-dialog" style="max-width:860px">
+      <div class="modal-header">
+        <div>
+          <h3 id="request-modal-title" style="margin:0;font-size:18px">Create Stock Request — Email Template (${escapeHtml(payload.sourceLoc?.code || 'X235')})</h3>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">
+            Siap generate langsung dalam bentuk <strong>Excel (.xlsx)</strong> atau <strong>PNG</strong> untuk email ·
+            <span style="color:${meetsMin3 ? 'var(--healthy-fg)' : 'var(--stockout-fg)'};font-weight:700">${payload.items.length} item dipilih (${meetsMin3 ? 'Min. 3 terpenuhi ✓' : 'Minimal 3 item'})</span>
+          </div>
+        </div>
+        <button class="modal-close" data-close-modal="request-modal" aria-label="Close">×</button>
+      </div>
+
+      <div class="email-template-wrap" style="margin-bottom:16px">
+        <table class="email-template-table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:38%">Article Description</th>
+              <th colspan="3">${escapeHtml(payload.store1Label)}</th>
+              <th colspan="3">${escapeHtml(payload.store2Label)}</th>
+              <th rowspan="2" class="req-col">REQ</th>
+            </tr>
+            <tr>
+              <th>Stock</th><th>Sales</th><th>Dos</th>
+              <th>Stock</th><th>Sales</th><th>Dos</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${payload.items
+              .map(
+                (it) => `
+              <tr>
+                <td>${escapeHtml(it.name)}</td>
+                <td><strong>${fmtInt(it.mainStock)}</strong></td>
+                <td>${fmtInt(it.mainSales)}</td>
+                <td>${it.mainDos !== null ? fmtDec(it.mainDos, 1) : 'N/A'}</td>
+                <td><strong>${fmtInt(it.sourceStock)}</strong></td>
+                <td>N/A</td>
+                <td>N/A</td>
+                <td class="req-col">${fmtInt(it.reqQty)}</td>
+              </tr>
+            `,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="form-row-2">
+        <div class="form-field">
+          <label for="tmpl-req-date">Request Date</label>
+          <input id="tmpl-req-date" class="input" type="date" value="${todayIso}" />
+        </div>
+        <div class="form-field">
+          <label for="tmpl-req-notes">Email / Transfer Notes</label>
+          <input id="tmpl-req-notes" class="input" type="text" placeholder="Contoh: Rotasi urgent stok X235 ke X089…" />
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px">
+        <button type="button" class="btn btn-secondary" data-close-modal="request-modal">Close</button>
+        <div class="filter-group">
+          <button type="button" id="btn-modal-export-png" class="btn btn-soft" ${!meetsMin3 ? 'disabled' : ''}>${ICONS.download} Save &amp; Download PNG</button>
+          <button type="button" id="btn-modal-export-xlsx" class="btn btn-primary" ${!meetsMin3 ? 'disabled' : ''}>${ICONS.download} Save &amp; Download Excel</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  modal.classList.add('open');
+
+  document.getElementById('btn-modal-export-xlsx')?.addEventListener('click', () => {
+    const notes = document.getElementById('tmpl-req-notes')?.value || '';
+    const date = document.getElementById('tmpl-req-date')?.value || todayIso;
+    if (saveTemplateBatchToHistory(notes, date)) {
+      exportStockRequestTemplateExcel({
+        ...payload,
+        filename: `stock-request-${payload.mainLoc?.code || 'X089'}-${payload.sourceLoc?.code || 'X235'}-${date}.xlsx`,
+      });
+      closeModal('request-modal');
+    }
+  });
+
+  document.getElementById('btn-modal-export-png')?.addEventListener('click', async () => {
+    const notes = document.getElementById('tmpl-req-notes')?.value || '';
+    const date = document.getElementById('tmpl-req-date')?.value || todayIso;
+    if (saveTemplateBatchToHistory(notes, date)) {
+      await exportStockRequestTemplatePng({
+        ...payload,
+        filename: `stock-request-${payload.mainLoc?.code || 'X089'}-${payload.sourceLoc?.code || 'X235'}-${date}.png`,
+      });
+      closeModal('request-modal');
+    }
   });
 }
 
@@ -922,11 +1198,130 @@ function bindGlobalListeners() {
       return;
     }
 
-    // Best Selling Period
+    // Best Selling Period & Matrix Tab
     const bsBtn = target.closest('[data-bs-period]');
     if (bsBtn) {
       state.ui.bestSellingPeriod = bsBtn.dataset.bsPeriod;
       renderPage();
+      return;
+    }
+    const bsMatBtn = target.closest('[data-bs-matrix-tab]');
+    if (bsMatBtn) {
+      state.ui.bestSellingMatrixTab = bsMatBtn.dataset.bsMatrixTab;
+      renderPage();
+      return;
+    }
+
+    // Add SKU to X235 Email Template Draft (from Best Selling or Manual Check)
+    const addDraftBtn = target.closest('[data-add-to-draft]');
+    if (addDraftBtn) {
+      e.stopPropagation();
+      const sku = addDraftBtn.dataset.addToDraft;
+      const p = state.model?.products.find((x) => x.sku === sku);
+      if (p) {
+        const exists = state.ui.request.draftItems.some((d) => d.sku === sku);
+        if (!exists) {
+          const srcStock = p.byLocation[state.ui.request.templateSourceCode || 'X235']?.actual ?? 1;
+          const qty = Math.max(1, Math.min(Math.max(1, srcStock), p.shortageQty || 1));
+          state.ui.request.draftItems.push({ sku, reqQty: qty });
+          showToast(`${p.name} ditambahkan ke Template Request X235.`);
+        } else {
+          showToast(`${p.name} sudah ada di Template Request X235.`);
+        }
+        state.ui.page = 'request';
+        renderAll();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    // Jump to Manual Check for a Top 10 SKU
+    const manualCheckBtn = target.closest('[data-manual-check-sku]');
+    if (manualCheckBtn) {
+      e.stopPropagation();
+      state.ui.request.selectedSku = manualCheckBtn.dataset.manualCheckSku;
+      state.ui.page = 'request';
+      renderAll();
+      return;
+    }
+
+    // Stock Request Template Actions (X235 Auto-Rotation, Min 3, Excel/PNG/Copy/Save/Modal)
+    if (target.closest('[data-open-template-modal]')) {
+      openTemplateRequestModal();
+      return;
+    }
+    if (target.closest('#btn-add-draft-sku')) {
+      const sel = document.getElementById('req-add-sku-select');
+      const sku = sel?.value;
+      if (!sku) {
+        showToast('Pilih produk dari daftar X235 terlebih dahulu.');
+        return;
+      }
+      const p = state.model?.products.find((x) => x.sku === sku);
+      if (p && !state.ui.request.draftItems.some((d) => d.sku === sku)) {
+        const srcStock = p.byLocation[state.ui.request.templateSourceCode || 'X235']?.actual ?? 1;
+        state.ui.request.draftItems.push({
+          sku,
+          reqQty: Math.max(1, Math.min(Math.max(1, srcStock), p.shortageQty || 1)),
+        });
+        renderPage();
+        showToast(`${p.name} ditambahkan ke template.`);
+      }
+      return;
+    }
+    if (target.closest('#btn-autofill-x235')) {
+      resetDraftToRecommendedX235();
+      renderPage();
+      showToast('Template diisi otomatis dengan rekomendasi rotasi X235.');
+      return;
+    }
+    const rmDraft = target.closest('[data-remove-draft]');
+    if (rmDraft) {
+      const sku = rmDraft.dataset.removeDraft;
+      state.ui.request.draftItems = state.ui.request.draftItems.filter((d) => d.sku !== sku);
+      renderPage();
+      return;
+    }
+    if (target.closest('#btn-export-req-xlsx')) {
+      const payload = buildCurrentTemplatePayload();
+      if (!payload || payload.items.length < 3) {
+        showToast('Pilih minimal 3 stock untuk rotasi X235 sebelum export.');
+        return;
+      }
+      const date = new Date().toISOString().slice(0, 10);
+      exportStockRequestTemplateExcel({
+        ...payload,
+        filename: `stock-request-${payload.mainLoc?.code || 'X089'}-${payload.sourceLoc?.code || 'X235'}-${date}.xlsx`,
+      });
+      showToast(`Template Excel (${payload.items.length} SKU) berhasil diunduh.`);
+      return;
+    }
+    if (target.closest('#btn-export-req-png')) {
+      const payload = buildCurrentTemplatePayload();
+      if (!payload || payload.items.length < 3) {
+        showToast('Pilih minimal 3 stock untuk rotasi X235 sebelum export.');
+        return;
+      }
+      const date = new Date().toISOString().slice(0, 10);
+      exportStockRequestTemplatePng({
+        ...payload,
+        filename: `stock-request-${payload.mainLoc?.code || 'X089'}-${payload.sourceLoc?.code || 'X235'}-${date}.png`,
+      }).then(() => showToast(`Template PNG (${payload.items.length} SKU) berhasil diunduh.`));
+      return;
+    }
+    if (target.closest('#btn-copy-req-png')) {
+      const payload = buildCurrentTemplatePayload();
+      if (!payload || payload.items.length < 3) {
+        showToast('Pilih minimal 3 stock untuk rotasi X235.');
+        return;
+      }
+      copyStockRequestTemplatePng(payload).then((ok) => {
+        showToast(ok ? 'Gambar PNG disalin ke clipboard — siap paste ke email!' : 'Clipboard PNG tidak didukung browser; gunakan tombol Export PNG.');
+      });
+      return;
+    }
+    if (target.closest('#btn-save-req-batch')) {
+      saveTemplateBatchToHistory();
       return;
     }
 
@@ -1035,6 +1430,16 @@ function bindGlobalListeners() {
       renderSidebar();
       renderPage();
       showToast(`Status request diperbarui menjadi ${e.target.value}.`);
+    }
+    if (e.target.dataset?.draftQty) {
+      const sku = e.target.dataset.draftQty;
+      const item = state.ui.request.draftItems.find((d) => d.sku === sku);
+      const prod = state.model?.products.find((p) => p.sku === sku);
+      const maxAvail = prod?.byLocation?.[state.ui.request.templateSourceCode || 'X235']?.actual ?? 1;
+      if (item) {
+        item.reqQty = Math.max(1, Math.min(Math.max(1, maxAvail), Number(e.target.value) || 1));
+        renderPage();
+      }
     }
   });
 
