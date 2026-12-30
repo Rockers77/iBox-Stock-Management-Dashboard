@@ -14,11 +14,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { parseRawPayload } from '../src/data-engine.js';
+import { buildDataFingerprint, compareFingerprints } from '../src/sync-log-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const SPREADSHEET_ID = process.env.SPREADSHEET_ID || '1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ';
 const OUT_FILE = path.join(ROOT, 'data', 'sheets.json');
+const LOG_FILE = path.join(ROOT, 'data', 'refresh-log.json');
 
 const REQUIRED_TABS = ['Stock', 'Data Sales'];
 
@@ -257,6 +260,7 @@ function readFromDir(dir) {
 }
 
 async function main() {
+  const startedAt = Date.now();
   const fromIdx = process.argv.indexOf('--from-dir');
   let sheets;
   let mode;
@@ -275,16 +279,79 @@ async function main() {
   }
 
   fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
+
+  // Compare against previous snapshot to detect real changes in Google Sheets
+  let prevFp = null;
+  if (fs.existsSync(OUT_FILE)) {
+    try {
+      const prevRaw = JSON.parse(fs.readFileSync(OUT_FILE, 'utf8'));
+      prevFp = buildDataFingerprint(parseRawPayload(prevRaw), 'X089');
+    } catch {
+      prevFp = null;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
   const payload = {
     spreadsheetId: SPREADSHEET_ID,
     spreadsheetName: 'Dashboard 2',
-    syncedAt: new Date().toISOString(),
+    syncedAt: nowIso,
     syncMode: mode,
     sheets,
   };
-  fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
-  const kb = Math.round(fs.statSync(OUT_FILE).size / 1024);
-  console.log(`Wrote ${path.relative(ROOT, OUT_FILE)} (${kb} KB)`);
+  const nextFp = buildDataFingerprint(parseRawPayload(payload), 'X089');
+  const diff = compareFingerprints(prevFp, nextFp);
+  const durationMs = Date.now() - startedAt;
+
+  // Read existing server refresh log
+  let existingLog = { spreadsheetId: SPREADSHEET_ID, spreadsheetName: 'Dashboard 2', entries: [] };
+  if (fs.existsSync(LOG_FILE)) {
+    try {
+      const parsedLog = JSON.parse(fs.readFileSync(LOG_FILE, 'utf8'));
+      if (Array.isArray(parsedLog?.entries)) existingLog = parsedLog;
+    } catch {
+      // keep fresh
+    }
+  }
+
+  // Write sheets.json only when content actually changed (or file missing) to avoid noisy empty commits
+  const shouldWriteSnapshot = !fs.existsSync(OUT_FILE) || diff.changed;
+  if (shouldWriteSnapshot) {
+    fs.writeFileSync(OUT_FILE, JSON.stringify(payload));
+    const kb = Math.round(fs.statSync(OUT_FILE).size / 1024);
+    console.log(`Wrote ${path.relative(ROOT, OUT_FILE)} (${kb} KB) — ${diff.summary}`);
+  } else {
+    console.log('No sheet data changes detected (hash unchanged).');
+  }
+
+  // Record entry in data/refresh-log.json whenever data changed or log is empty
+  if (diff.changed || existingLog.entries.length === 0) {
+    const entry = {
+      id: `SRV-${Date.now().toString(36).toUpperCase()}`,
+      timestamp: nowIso,
+      origin: 'server',
+      trigger: process.env.SYNC_TRIGGER || (process.env.GITHUB_ACTIONS ? 'GitHub Actions' : 'Manual Sync'),
+      syncMode: mode,
+      status: diff.isBaseline ? 'Initial Sync' : diff.changed ? 'Data Updated' : 'No Change',
+      stockRows: nextFp.stockRows,
+      salesRows: nextFp.salesRows,
+      mainTotalStock: nextFp.mainTotalStock,
+      totalSalesQty: nextFp.totalSalesQty,
+      maxSalesDate: nextFp.maxSalesDate,
+      stockRowsDelta: diff.stockRowsDelta,
+      salesRowsDelta: diff.salesRowsDelta,
+      mainStockDelta: diff.mainStockDelta,
+      salesQtyDelta: diff.salesQtyDelta,
+      changedSkus: diff.changedSkus.slice(0, 15),
+      hash: nextFp.combinedHash,
+      durationMs,
+      summary: diff.summary,
+    };
+    existingLog.updatedAt = nowIso;
+    existingLog.entries = [entry, ...existingLog.entries].slice(0, 200);
+    fs.writeFileSync(LOG_FILE, JSON.stringify(existingLog, null, 2));
+    console.log(`Updated ${path.relative(ROOT, LOG_FILE)} (${existingLog.entries.length} entries)`);
+  }
 }
 
 main().catch((err) => {

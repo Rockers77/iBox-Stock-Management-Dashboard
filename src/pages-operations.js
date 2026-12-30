@@ -19,6 +19,7 @@ import {
   requestStatusBadge,
 } from './ui-helpers.js';
 import { getTransferComparisonRows, getRecommendedRotationForStore } from './data-engine.js';
+import { mergeRefreshLogs } from './sync-log-store.js';
 
 /* ============================================================================
    PAGE 4 — STOCK ROTATION & SHORTAGE ANALYSIS
@@ -1018,3 +1019,195 @@ export function renderSettingsPage(state) {
     </section>
   `;
 }
+
+/* ============================================================================
+   PAGE 8 — REFRESH LOG (GOOGLE SHEETS AUTO-REFRESH & UPDATE HISTORY)
+   ============================================================================ */
+export function getFilteredRefreshLogs(state) {
+  const all = mergeRefreshLogs(state.browserLogs, state.serverLogs);
+  const f = state.ui.logs || { status: 'all', origin: 'all' };
+  return all.filter((entry) => {
+    if (f.status !== 'all' && entry.status !== f.status) return false;
+    if (f.origin !== 'all' && entry.origin !== f.origin) return false;
+    return true;
+  });
+}
+
+function logStatusBadge(status) {
+  if (status === 'Data Updated') return '<span class="badge badge-healthy">Data Updated</span>';
+  if (status === 'Initial Sync') return '<span class="badge badge-blue">Initial Sync</span>';
+  if (status === 'Error') return '<span class="badge badge-stockout">Error</span>';
+  return '<span class="badge badge-na">No Change</span>';
+}
+
+function fmtDeltaTag(delta) {
+  const n = Number(delta) || 0;
+  if (n === 0) return '';
+  const color = n > 0 ? 'var(--healthy-fg)' : 'var(--stockout-fg)';
+  const sign = n > 0 ? '+' : '';
+  return `<span class="tabular-nums" style="margin-left:5px;font-size:11px;font-weight:700;color:${color}">(${sign}${fmtInt(n)})</span>`;
+}
+
+export function renderRefreshLogPage(state) {
+  const { model, settings, ui } = state;
+  const tz = settings.weatherLocation.timezone || 'Asia/Makassar';
+  const allLogs = mergeRefreshLogs(state.browserLogs, state.serverLogs);
+  const filtered = getFilteredRefreshLogs(state);
+  const updateLogs = allLogs.filter((l) => l.status === 'Data Updated');
+  const lastUpdate = updateLogs[0] || allLogs[0] || null;
+  const refreshMins = Number(settings.autoRefreshMinutes) || 0;
+  const nextCheckLabel =
+    refreshMins > 0 && state.nextAutoRefreshAt
+      ? fmtTimestamp(state.nextAutoRefreshAt, tz)
+      : 'Manual Only';
+
+  const modeLabel =
+    model.meta.syncMode === 'live-google-sheets'
+      ? 'Live Google Sheets'
+      : 'Synced Snapshot';
+
+  return `
+    <!-- Top KPI Summary Cards -->
+    <section class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      <div class="kpi-card" data-nav-page="settings">
+        <div class="kpi-top">
+          <span class="kpi-label">Auto-Refresh Mode</span>
+          <span class="kpi-icon" style="background:var(--blue-50);color:var(--blue-600)">${ICONS.refresh}</span>
+        </div>
+        <div class="kpi-value" style="font-size:20px">${escapeHtml(modeLabel)}</div>
+        <div class="kpi-foot"><span>${refreshMins > 0 ? `Every ${refreshMins} min` : 'Manual'}</span><span>Next: ${escapeHtml(nextCheckLabel.split(' ').slice(-1)[0] || nextCheckLabel)}</span></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Last Sheet Update</span>
+          <span class="kpi-icon" style="background:var(--healthy-bg);color:var(--healthy-fg)">${ICONS.clock}</span>
+        </div>
+        <div class="kpi-value" style="font-size:17px">${lastUpdate ? escapeHtml(fmtTimestamp(lastUpdate.timestamp, tz)) : '—'}</div>
+        <div class="kpi-foot"><span>${escapeHtml(lastUpdate?.trigger || '—')}</span><span>${escapeHtml(lastUpdate?.status || '—')}</span></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Data Updates Detected</span>
+          <span class="kpi-icon" style="background:var(--overstock-bg);color:var(--overstock-fg)">${ICONS.history}</span>
+        </div>
+        <div class="kpi-value tabular-nums" style="color:var(--blue-600)">${fmtInt(updateLogs.length)}</div>
+        <div class="kpi-foot"><span>Total logged checks</span><span>${fmtInt(allLogs.length)} events</span></div>
+      </div>
+
+      <div class="kpi-card">
+        <div class="kpi-top">
+          <span class="kpi-label">Latest Sheet Coverage</span>
+          <span class="kpi-icon" style="background:var(--blue-50);color:var(--blue-600)">${ICONS.layers}</span>
+        </div>
+        <div class="kpi-value tabular-nums" style="font-size:20px">${escapeHtml(model.meta.maxSalesDate || '—')}</div>
+        <div class="kpi-foot"><span>${fmtInt(model.meta.rawCounts.stockRows)} Stock</span><span>${fmtInt(model.meta.rawCounts.salesRows)} Sales</span></div>
+      </div>
+    </section>
+
+    <!-- How Auto-Refresh Works Banner -->
+    <div class="info-banner" style="flex-wrap:nowrap">
+      <div style="min-width:0">
+        <strong>Auto-Refresh Aktif:</strong>
+        Live sync langsung dari Google Sheets <strong>Dashboard 2</strong> setiap
+        <strong>${refreshMins > 0 ? `${refreshMins} menit` : 'manual refresh'}</strong> (atur di Settings) ·
+        Background snapshot via <strong>GitHub Actions</strong> setiap 30 menit saat ada perubahan.
+      </div>
+      <button id="btn-log-check-now" class="btn btn-primary btn-sm" style="flex-shrink:0">
+        ${ICONS.refresh} Check &amp; Refresh Now
+      </button>
+    </div>
+
+    <!-- Refresh Log Table Card -->
+    <article class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Data Refresh &amp; Sheet Update Log</h2>
+          <p class="card-subtitle">Riwayat sinkronisasi live browser dan GitHub Actions — menampilkan perubahan jumlah baris, stok utama, tanggal sales terbaru, dan detail SKU berubah</p>
+        </div>
+        <div class="filter-group">
+          <button class="btn btn-secondary btn-sm" data-export="logs-csv">${ICONS.download} CSV</button>
+          <button class="btn btn-soft btn-sm" data-export="logs-xlsx">${ICONS.download} Excel</button>
+          <button id="btn-clear-browser-logs" class="btn btn-secondary btn-sm">Clear Browser Log</button>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="segmented" role="group" aria-label="Filter Log Status">
+          <button data-log-status="all" class="${ui.logs.status === 'all' ? 'active' : ''}">All (${allLogs.length})</button>
+          <button data-log-status="Data Updated" class="${ui.logs.status === 'Data Updated' ? 'active' : ''}">Data Updated (${updateLogs.length})</button>
+          <button data-log-status="No Change" class="${ui.logs.status === 'No Change' ? 'active' : ''}">No Change</button>
+          <button data-log-status="Error" class="${ui.logs.status === 'Error' ? 'active' : ''}">Error</button>
+        </div>
+
+        <div class="filter-group">
+          <select id="log-origin-filter" class="select" aria-label="Filter Source Origin">
+            <option value="all" ${ui.logs.origin === 'all' ? 'selected' : ''}>All Sources (Browser + GitHub Actions)</option>
+            <option value="browser" ${ui.logs.origin === 'browser' ? 'selected' : ''}>Live Browser Refresh Only</option>
+            <option value="server" ${ui.logs.origin === 'server' ? 'selected' : ''}>GitHub Actions / Server Sync Only</option>
+          </select>
+        </div>
+      </div>
+
+      ${
+        filtered.length === 0
+          ? `<div class="empty-state">
+               <h4>Belum ada log pada filter ini</h4>
+               <p>Klik <strong>Check &amp; Refresh Now</strong> untuk memeriksa pembaruan terbaru dari Google Sheets Dashboard 2.</p>
+             </div>`
+          : `<div class="table-scroll">
+               <table class="data-table compact">
+                 <thead>
+                   <tr>
+                     <th>Timestamp (WITA)</th>
+                     <th>Trigger / Source</th>
+                     <th>Status</th>
+                     <th class="num">Stock Rows</th>
+                     <th class="num">Sales Rows</th>
+                     <th>Latest Sales</th>
+                     <th>Detected Changes / Summary</th>
+                     <th style="text-align:right">Detail</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   ${filtered
+                     .map(
+                       (entry) => `
+                     <tr>
+                       <td class="tabular-nums" style="white-space:nowrap">
+                         <strong>${escapeHtml(fmtTimestamp(entry.timestamp, tz))}</strong>
+                         ${entry.durationMs != null ? `<div style="font-size:10.5px;color:var(--text-muted)">${fmtInt(entry.durationMs)} ms · #${escapeHtml(String(entry.hash || '').slice(0, 6))}</div>` : `<div style="font-size:10.5px;color:var(--text-muted)">#${escapeHtml(String(entry.hash || '').slice(0, 6))}</div>`}
+                       </td>
+                       <td>
+                         <div style="font-weight:650">${escapeHtml(entry.trigger)}</div>
+                         <div style="font-size:11px;color:var(--text-muted)">${entry.origin === 'server' ? 'GitHub Actions / Repo' : 'Live Browser'} · ${escapeHtml(entry.syncMode || '—')}</div>
+                       </td>
+                       <td>${logStatusBadge(entry.status)}</td>
+                       <td class="num">
+                         <strong>${entry.stockRows != null ? fmtInt(entry.stockRows) : '—'}</strong>${fmtDeltaTag(entry.stockRowsDelta)}
+                       </td>
+                       <td class="num">
+                         <strong>${entry.salesRows != null ? fmtInt(entry.salesRows) : '—'}</strong>${fmtDeltaTag(entry.salesRowsDelta)}
+                       </td>
+                       <td class="tabular-nums" style="white-space:nowrap">${escapeHtml(entry.maxSalesDate || '—')}</td>
+                       <td style="max-width:300px;font-size:12px;color:var(--text-secondary)">${escapeHtml(entry.summary || '—')}</td>
+                       <td style="text-align:right">
+                         ${
+                           entry.changedSkus && entry.changedSkus.length > 0
+                             ? `<button class="btn btn-soft btn-sm" data-open-log-diff="${escapeHtml(entry.id)}">${entry.changedSkus.length} SKU Diff</button>`
+                             : `<span style="font-size:11.5px;color:var(--text-muted)">—</span>`
+                         }
+                       </td>
+                     </tr>
+                   `,
+                     )
+                     .join('')}
+                 </tbody>
+               </table>
+             </div>`
+      }
+    </article>
+  `;
+}
+

@@ -15,6 +15,7 @@ import {
   getDosDistributionByCategory,
   getRecommendedRotationForStore,
 } from '../src/data-engine.js';
+import { buildDataFingerprint, compareFingerprints } from '../src/sync-log-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const snapshotPath = path.resolve(__dirname, '../data/sheets.json');
@@ -133,4 +134,23 @@ test('Top 10 Best Selling rankings include cross-store stock breakdown for monit
     assert.ok(item.byLocation && typeof item.byLocation === 'object');
   }
 });
+
+test('Refresh log fingerprinting detects identical data as No Change and stock edits as Data Updated with SKU diff', () => {
+  const fp1 = buildDataFingerprint(parsed, 'X089');
+  const fpSame = buildDataFingerprint(parsed, 'X089');
+  const noDiff = compareFingerprints(fp1, fpSame);
+  assert.equal(noDiff.changed, false);
+
+  const mutated = {
+    ...parsed,
+    stockRecords: parsed.stockRecords.map((r, i) =>
+      i === 0 ? { ...r, actual: (r.actual ?? 0) + 5 } : r,
+    ),
+  };
+  const fp2 = buildDataFingerprint(mutated, 'X089');
+  const diff = compareFingerprints(fp1, fp2);
+  assert.equal(diff.changed, true);
+  assert.notEqual(fp1.combinedHash, fp2.combinedHash);
+});
+
 

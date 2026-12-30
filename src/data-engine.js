@@ -372,8 +372,9 @@ export async function fetchInventoryData(settings, { forceLive = false } = {}) {
 
   if (shouldTryLive && typeof fetch === 'function') {
     try {
-      const stockUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(settings.stockSheetName || 'Stock')}`;
-      const salesUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(settings.salesSheetName || 'Data Sales')}`;
+      const bust = Date.now();
+      const stockUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(settings.stockSheetName || 'Stock')}&_t=${bust}`;
+      const salesUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(id)}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(settings.salesSheetName || 'Data Sales')}&_t=${bust}`;
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 9000);

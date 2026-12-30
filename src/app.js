@@ -51,9 +51,20 @@ import {
   renderRequestPage,
   renderStoresPage,
   renderSettingsPage,
+  renderRefreshLogPage,
   getFilteredRotationRows,
   getFilteredStoreMatrixRows,
+  getFilteredRefreshLogs,
 } from './pages-operations.js';
+import {
+  buildDataFingerprint,
+  compareFingerprints,
+  loadBrowserRefreshLogs,
+  appendBrowserRefreshLog,
+  clearBrowserRefreshLogs,
+  fetchServerRefreshLogs,
+  mergeRefreshLogs,
+} from './sync-log-store.js';
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', title: 'Stock Overview', icon: ICONS.dashboard },
@@ -62,6 +73,7 @@ const NAV_ITEMS = [
   { id: 'rotation', label: 'Stock Rotation', title: 'Stock Rotation & Shortage', icon: ICONS.rotation },
   { id: 'request', label: 'Stock Request', title: 'Stock Request & Transfer', icon: ICONS.request },
   { id: 'stores', label: 'Store & DC', title: 'Store & DC Inventory', icon: ICONS.stores },
+  { id: 'logs', label: 'Refresh Log', title: 'Data Refresh & Sync Log', icon: ICONS.history },
   { id: 'settings', label: 'Settings', title: 'Settings & Configuration', icon: ICONS.settings },
 ];
 
@@ -71,6 +83,11 @@ const state = {
   model: null,
   weather: null,
   requests: loadStockRequests(),
+  browserLogs: loadBrowserRefreshLogs(),
+  serverLogs: [],
+  lastFingerprint: null,
+  unreadDataUpdates: 0,
+  nextAutoRefreshAt: null,
   charts: {},
   refreshTimer: null,
   weatherTimer: null,
@@ -120,6 +137,10 @@ const state = {
       location: 'all',
       page: 1,
     },
+    logs: {
+      status: 'all',
+      origin: 'all',
+    },
   },
 };
 
@@ -131,28 +152,135 @@ async function init() {
   renderSidebar();
   renderHeader();
 
-  await Promise.all([loadInventory({ forceLive: false }), loadWeather()]);
+  await Promise.all([
+    loadInventory({ forceLive: false, trigger: 'Initial Load' }),
+    loadWeather(),
+  ]);
   scheduleTimers();
 }
 
-async function loadInventory({ forceLive = false } = {}) {
+async function loadInventory({ forceLive = false, trigger = 'Manual Refresh' } = {}) {
   state.isRefreshing = true;
   renderHeader();
+  const startedAt = Date.now();
   try {
-    state.parsed = await fetchInventoryData(state.settings, { forceLive });
+    const [parsed, serverLogs] = await Promise.all([
+      fetchInventoryData(state.settings, { forceLive }),
+      fetchServerRefreshLogs(),
+    ]);
+    if (Array.isArray(serverLogs)) {
+      state.serverLogs = serverLogs;
+    }
+    state.parsed = parsed;
+
+    const nextFp = buildDataFingerprint(parsed, state.settings.mainStoreCode);
+    const prevFp = state.lastFingerprint;
+    const latestPrevLogHash =
+      state.browserLogs[0]?.hash || state.serverLogs[0]?.hash || '';
+
+    let diff;
+    let status;
+    if (prevFp) {
+      diff = compareFingerprints(prevFp, nextFp);
+      status = diff.changed ? 'Data Updated' : 'No Change';
+    } else if (latestPrevLogHash && latestPrevLogHash === nextFp.combinedHash) {
+      diff = {
+        changed: false,
+        stockRowsDelta: 0,
+        salesRowsDelta: 0,
+        mainStockDelta: 0,
+        salesQtyDelta: 0,
+        changedSkus: [],
+        summary: `Sinkronisasi awal sesuai data terbaru (${nextFp.stockRows.toLocaleString('id-ID')} Stock · ${nextFp.salesRows.toLocaleString('id-ID')} Sales · latest ${nextFp.maxSalesDate || '—'}).`,
+      };
+      status = 'No Change';
+    } else if (latestPrevLogHash && latestPrevLogHash !== nextFp.combinedHash) {
+      const refEntry = state.browserLogs[0] || state.serverLogs[0];
+      const stockDelta = refEntry?.stockRows != null ? nextFp.stockRows - refEntry.stockRows : 0;
+      const salesDelta = refEntry?.salesRows != null ? nextFp.salesRows - refEntry.salesRows : 0;
+      const mainStockDelta = refEntry?.mainTotalStock != null ? nextFp.mainTotalStock - refEntry.mainTotalStock : 0;
+      const salesQtyDelta = refEntry?.totalSalesQty != null ? nextFp.totalSalesQty - refEntry.totalSalesQty : 0;
+      const parts = [];
+      if (salesDelta !== 0) parts.push(`Sales rows ${salesDelta > 0 ? '+' : ''}${salesDelta}`);
+      if (salesQtyDelta !== 0) parts.push(`Sales qty ${salesQtyDelta > 0 ? '+' : ''}${salesQtyDelta}`);
+      if (stockDelta !== 0) parts.push(`Stock rows ${stockDelta > 0 ? '+' : ''}${stockDelta}`);
+      if (mainStockDelta !== 0) parts.push(`Main Stock ${mainStockDelta > 0 ? '+' : ''}${mainStockDelta}`);
+      if (nextFp.maxSalesDate && refEntry?.maxSalesDate && nextFp.maxSalesDate !== refEntry.maxSalesDate) {
+        parts.push(`Latest date → ${nextFp.maxSalesDate}`);
+      }
+      diff = {
+        changed: true,
+        stockRowsDelta: stockDelta,
+        salesRowsDelta: salesDelta,
+        mainStockDelta,
+        salesQtyDelta,
+        changedSkus: [],
+        summary: parts.length ? parts.join(' · ') : 'Update baru terdeteksi dari Google Sheets.',
+      };
+      status = 'Data Updated';
+    } else {
+      diff = compareFingerprints(null, nextFp);
+      status = 'Initial Sync';
+    }
+
+    state.lastFingerprint = nextFp;
+    const { list } = appendBrowserRefreshLog({
+      timestamp: parsed.syncedAt || new Date().toISOString(),
+      trigger,
+      syncMode: parsed.syncMode,
+      status,
+      stockRows: nextFp.stockRows,
+      salesRows: nextFp.salesRows,
+      mainTotalStock: nextFp.mainTotalStock,
+      totalSalesQty: nextFp.totalSalesQty,
+      maxSalesDate: nextFp.maxSalesDate,
+      stockRowsDelta: diff.stockRowsDelta,
+      salesRowsDelta: diff.salesRowsDelta,
+      mainStockDelta: diff.mainStockDelta,
+      salesQtyDelta: diff.salesQtyDelta,
+      changedSkus: diff.changedSkus,
+      hash: nextFp.combinedHash,
+      durationMs: Date.now() - startedAt,
+      summary: diff.summary,
+    });
+    state.browserLogs = list;
+
+    if (status === 'Data Updated' && state.ui.page !== 'logs') {
+      state.unreadDataUpdates += 1;
+    }
+
     rebuildModel();
     renderAll();
-    if (forceLive) showToast('Data persediaan & sales berhasil diperbarui.');
+
+    if (status === 'Data Updated') {
+      showToast(`Update baru Google Sheets: ${diff.summary}`);
+    } else if (forceLive && trigger === 'Manual Refresh') {
+      showToast('Google Sheets diperiksa — data sudah paling baru.');
+    }
   } catch (err) {
     console.error(err);
-    document.getElementById('page-root').innerHTML = `
-      <div class="card empty-state">
-        <h4>Gagal memuat data Google Sheets</h4>
-        <p>${escapeHtml(err.message)}</p>
-        <button class="btn btn-primary" id="btn-retry-load" style="margin-top:12px">Coba Lagi</button>
-      </div>
-    `;
-    document.getElementById('btn-retry-load')?.addEventListener('click', () => loadInventory({ forceLive: true }));
+    const { list } = appendBrowserRefreshLog({
+      trigger,
+      syncMode: state.settings.preferLiveSheetFetch ? 'live-google-sheets' : 'snapshot',
+      status: 'Error',
+      durationMs: Date.now() - startedAt,
+      summary: `Gagal refresh: ${err.message}`,
+    });
+    state.browserLogs = list;
+
+    if (!state.model) {
+      document.getElementById('page-root').innerHTML = `
+        <div class="card empty-state">
+          <h4>Gagal memuat data Google Sheets</h4>
+          <p>${escapeHtml(err.message)}</p>
+          <button class="btn btn-primary" id="btn-retry-load" style="margin-top:12px">Coba Lagi</button>
+        </div>
+      `;
+      document.getElementById('btn-retry-load')?.addEventListener('click', () => loadInventory({ forceLive: true, trigger: 'Manual Refresh' }));
+    } else {
+      showToast(`Refresh gagal: ${err.message}`);
+      renderAll();
+    }
   } finally {
     state.isRefreshing = false;
     renderHeader();
@@ -200,7 +328,14 @@ function scheduleTimers() {
 
   const mins = Number(state.settings.autoRefreshMinutes) || 0;
   if (mins > 0) {
-    state.refreshTimer = setInterval(() => loadInventory({ forceLive: true }), mins * 60 * 1000);
+    const ms = mins * 60 * 1000;
+    state.nextAutoRefreshAt = new Date(Date.now() + ms).toISOString();
+    state.refreshTimer = setInterval(() => {
+      state.nextAutoRefreshAt = new Date(Date.now() + ms).toISOString();
+      loadInventory({ forceLive: true, trigger: 'Auto Refresh' });
+    }, ms);
+  } else {
+    state.nextAutoRefreshAt = null;
   }
   state.weatherTimer = setInterval(() => loadWeather(), 15 * 60 * 1000);
 }
@@ -244,7 +379,9 @@ function renderSidebar() {
             ? `<span class="nav-badge">${alertCount > 99 ? '99+' : alertCount}</span>`
             : item.id === 'request' && pendingReqs > 0
               ? `<span class="nav-badge" style="background:var(--blue-500)">${pendingReqs}</span>`
-              : '';
+              : item.id === 'logs' && state.unreadDataUpdates > 0
+                ? `<span class="nav-badge" style="background:#10b981">${state.unreadDataUpdates}</span>`
+                : '';
         return `
           <button
             class="nav-item ${state.ui.page === item.id ? 'active' : ''}"
@@ -415,6 +552,10 @@ function renderPage() {
     case 'stores':
       root.innerHTML = renderStoresPage(state);
       mountStoreComparisonChart();
+      break;
+    case 'logs':
+      state.unreadDataUpdates = 0;
+      root.innerHTML = renderRefreshLogPage(state);
       break;
     case 'settings':
       root.innerHTML = renderSettingsPage(state);
@@ -1163,9 +1304,28 @@ function bindGlobalListeners() {
     }
 
     // Refresh all
-    if (target.closest('#btn-refresh-all') || target.closest('#btn-settings-sync-now')) {
-      loadInventory({ forceLive: true });
+    if (target.closest('#btn-refresh-all') || target.closest('#btn-settings-sync-now') || target.closest('#btn-log-check-now')) {
+      loadInventory({ forceLive: true, trigger: 'Manual Refresh' });
       loadWeather();
+      return;
+    }
+
+    // Refresh Log filters, clear browser log, and SKU diff modal
+    const logStatusBtn = target.closest('[data-log-status]');
+    if (logStatusBtn) {
+      state.ui.logs.status = logStatusBtn.dataset.logStatus;
+      renderPage();
+      return;
+    }
+    if (target.closest('#btn-clear-browser-logs')) {
+      state.browserLogs = clearBrowserRefreshLogs();
+      renderPage();
+      showToast('Browser refresh log dibersihkan (server log tetap tersimpan).');
+      return;
+    }
+    const openDiffBtn = target.closest('[data-open-log-diff]');
+    if (openDiffBtn) {
+      openSyncDiffModal(openDiffBtn.dataset.openLogDiff);
       return;
     }
 
@@ -1538,6 +1698,7 @@ function bindPageInputs() {
   bindVal('stores-search', state.ui.stores, 'search', true);
   bindVal('stores-group', state.ui.stores, 'group', true);
   bindVal('stores-loc', state.ui.stores, 'location', true);
+  bindVal('log-origin-filter', state.ui.logs, 'origin');
 
   // Settings forms
   document.getElementById('form-dos-settings')?.addEventListener('submit', (e) => {
@@ -1714,7 +1875,90 @@ function handleExport(type) {
     if (type.endsWith('csv')) exportToCsv(`store-dc-matrix-${dateTag}.csv`, cols, rows);
     else exportToExcel(`store-dc-matrix-${dateTag}.xlsx`, 'Store & DC Stock', cols, rows);
     showToast(`Exported ${rows.length} SKUs across all locations.`);
+    return;
   }
+
+  if (type === 'logs-csv' || type === 'logs-xlsx') {
+    const rows = getFilteredRefreshLogs(state);
+    const tz = state.settings.weatherLocation.timezone || 'Asia/Makassar';
+    const cols = [
+      { label: 'Log ID', key: 'id' },
+      { label: 'Timestamp (WITA)', value: (r) => fmtTimestamp(r.timestamp, tz) },
+      { label: 'Origin', value: (r) => (r.origin === 'server' ? 'GitHub Actions / Server' : 'Live Browser') },
+      { label: 'Trigger', key: 'trigger' },
+      { label: 'Sync Mode', key: 'syncMode' },
+      { label: 'Status', key: 'status' },
+      { label: 'Stock Rows', key: 'stockRows' },
+      { label: 'Stock Rows Delta', key: 'stockRowsDelta' },
+      { label: 'Sales Rows', key: 'salesRows' },
+      { label: 'Sales Rows Delta', key: 'salesRowsDelta' },
+      { label: 'Main Stock Delta', key: 'mainStockDelta' },
+      { label: 'Latest Sales Date', key: 'maxSalesDate' },
+      { label: 'Summary', key: 'summary' },
+    ];
+    if (type.endsWith('csv')) exportToCsv(`refresh-log-${dateTag}.csv`, cols, rows);
+    else exportToExcel(`refresh-log-${dateTag}.xlsx`, 'Refresh Log', cols, rows);
+    showToast(`Exported ${rows.length} refresh log entries.`);
+  }
+}
+
+function openSyncDiffModal(logId) {
+  const modal = document.getElementById('product-modal');
+  if (!modal) return;
+  const all = mergeRefreshLogs(state.browserLogs, state.serverLogs);
+  const entry = all.find((e) => e.id === logId);
+  if (!entry) return;
+  const tz = state.settings.weatherLocation.timezone || 'Asia/Makassar';
+
+  modal.innerHTML = `
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h3 id="product-modal-title" style="margin:0;font-size:17px">Detail Perubahan Stok (${escapeHtml(entry.id)})</h3>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:3px">
+            ${escapeHtml(fmtTimestamp(entry.timestamp, tz))} · ${escapeHtml(entry.trigger)} · ${escapeHtml(entry.summary)}
+          </div>
+        </div>
+        <button class="modal-close" data-close-modal="product-modal" aria-label="Close">×</button>
+      </div>
+
+      <div class="table-scroll" style="margin-bottom:14px">
+        <table class="data-table compact">
+          <thead>
+            <tr>
+              <th>SKU</th>
+              <th>Product Name</th>
+              <th class="num">Stok Sebelum</th>
+              <th class="num">Stok Sesudah</th>
+              <th class="num">Selisih (Δ)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${(entry.changedSkus || [])
+              .map((item) => {
+                const sign = item.delta > 0 ? '+' : '';
+                const color = item.delta > 0 ? 'var(--healthy-fg)' : 'var(--stockout-fg)';
+                return `
+                  <tr>
+                    <td class="tabular-nums">${escapeHtml(item.sku)}</td>
+                    <td><strong>${escapeHtml(item.name)}</strong></td>
+                    <td class="num">${fmtInt(item.oldStock)}</td>
+                    <td class="num"><strong>${fmtInt(item.newStock)}</strong></td>
+                    <td class="num" style="font-weight:800;color:${color}">${sign}${fmtInt(item.delta)}</td>
+                  </tr>
+                `;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end">
+        <button class="btn btn-secondary" data-close-modal="product-modal">Close</button>
+      </div>
+    </div>
+  `;
+  modal.classList.add('open');
 }
 
 init();

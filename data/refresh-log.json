@@ -1,0 +1,296 @@
+{
+  "spreadsheetId": "1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ",
+  "spreadsheetName": "Dashboard 2",
+  "updatedAt": "2026-12-30T08:08:29.861Z",
+  "entries": [
+    {
+      "id": "SRV-MY9US7PB",
+      "timestamp": "2026-12-30T08:08:29.861Z",
+      "origin": "server",
+      "trigger": "Manual Sync",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1777,
+      "salesRows": 6204,
+      "mainTotalStock": 5460,
+      "totalSalesQty": 5956,
+      "maxSalesDate": "2026-12-29",
+      "stockRowsDelta": 0,
+      "salesRowsDelta": 49,
+      "mainStockDelta": 0,
+      "salesQtyDelta": 47,
+      "changedSkus": [],
+      "hash": "34d54469",
+      "durationMs": 1424,
+      "summary": "Sales rows +49 · Sales qty +47 · Latest date → 2026-12-29"
+    },
+    {
+      "id": "GIT-DF29AFF",
+      "timestamp": "2026-12-30T07:19:55.881Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1777,
+      "salesRows": 6155,
+      "mainTotalStock": 5460,
+      "totalSalesQty": 5909,
+      "maxSalesDate": "2026-12-28",
+      "stockRowsDelta": -6,
+      "salesRowsDelta": 0,
+      "mainStockDelta": -30,
+      "salesQtyDelta": 0,
+      "changedSkus": [
+        {
+          "sku": "2200001455",
+          "name": "IBOX SHOPPING BAG REGULER",
+          "oldStock": 2023,
+          "newStock": 2003,
+          "delta": -20
+        },
+        {
+          "sku": "8100020591",
+          "name": "APP 20W USB-C POWER ADAPTER-ITS (NEW)",
+          "oldStock": 147,
+          "newStock": 138,
+          "delta": -9
+        },
+        {
+          "sku": "8100104659",
+          "name": "ACM MAGBANK DUO Mag Wless PB 10K mAh BLK",
+          "oldStock": 2,
+          "newStock": 7,
+          "delta": 5
+        },
+        {
+          "sku": "8100122760",
+          "name": "iPhone 15 128GB Pink",
+          "oldStock": 15,
+          "newStock": 10,
+          "delta": -5
+        },
+        {
+          "sku": "8100033879",
+          "name": "IT1 Wireless Magnetic PB WPB52 5kmAh-SLV",
+          "oldStock": 0,
+          "newStock": 3,
+          "delta": 3
+        },
+        {
+          "sku": "8100146549",
+          "name": "IT1 Wireless Magnetic PB WPB52 5kmAh-STN",
+          "oldStock": 0,
+          "newStock": 3,
+          "delta": 3
+        },
+        {
+          "sku": "8100305642",
+          "name": "iPhone 18 Pro Max 256GB Burgundy",
+          "oldStock": 13,
+          "newStock": 11,
+          "delta": -2
+        },
+        {
+          "sku": "8100026557",
+          "name": "APP 60W USB-C Charge Cable (1m)",
+          "oldStock": 28,
+          "newStock": 27,
+          "delta": -1
+        },
+        {
+          "sku": "8100226807",
+          "name": "iPhone 17 512GB Black",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100261731",
+          "name": "MB NEO 13 SLV/8GB/256GB",
+          "oldStock": 3,
+          "newStock": 4,
+          "delta": 1
+        },
+        {
+          "sku": "8100301733",
+          "name": "BKN Case iP18 PM Kyoto Edition Sora Blue",
+          "oldStock": 6,
+          "newStock": 5,
+          "delta": -1
+        },
+        {
+          "sku": "8100305626",
+          "name": "iPhone 18 Pro 256GB Burgundy",
+          "oldStock": 3,
+          "newStock": 2,
+          "delta": -1
+        },
+        {
+          "sku": "8100305627",
+          "name": "iPhone 18 Pro 256GB Glacier",
+          "oldStock": 3,
+          "newStock": 2,
+          "delta": -1
+        },
+        {
+          "sku": "8100305643",
+          "name": "iPhone 18 Pro Max 256GB Glacier",
+          "oldStock": 12,
+          "newStock": 11,
+          "delta": -1
+        }
+      ],
+      "hash": "10b5740b",
+      "durationMs": null,
+      "summary": "Stock rows -6 · Main Stock -30 · 14 SKU stok berubah"
+    },
+    {
+      "id": "GIT-8CB621A",
+      "timestamp": "2026-12-29T11:41:40.426Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1783,
+      "salesRows": 6155,
+      "mainTotalStock": 5490,
+      "totalSalesQty": 5909,
+      "maxSalesDate": "2026-12-28",
+      "stockRowsDelta": -3,
+      "salesRowsDelta": 33,
+      "mainStockDelta": 1,
+      "salesQtyDelta": 33,
+      "changedSkus": [
+        {
+          "sku": "8100020591",
+          "name": "APP 20W USB-C POWER ADAPTER-ITS (NEW)",
+          "oldStock": 134,
+          "newStock": 147,
+          "delta": 13
+        },
+        {
+          "sku": "2200001455",
+          "name": "IBOX SHOPPING BAG REGULER",
+          "oldStock": 2027,
+          "newStock": 2023,
+          "delta": -4
+        },
+        {
+          "sku": "2200001456",
+          "name": "IBOX SHOPPING BAG LARGE",
+          "oldStock": 395,
+          "newStock": 392,
+          "delta": -3
+        },
+        {
+          "sku": "8100053183",
+          "name": "IT1 Plug IT 30 W Cube -WHT",
+          "oldStock": 126,
+          "newStock": 128,
+          "delta": 2
+        },
+        {
+          "sku": "8100122762",
+          "name": "iPhone 15 128GB Blue",
+          "oldStock": 11,
+          "newStock": 13,
+          "delta": 2
+        },
+        {
+          "sku": "8100226822",
+          "name": "iPhone 17 Pro Max 256GB Cosmic Orange",
+          "oldStock": 11,
+          "newStock": 9,
+          "delta": -2
+        },
+        {
+          "sku": "8100265017",
+          "name": "LMA Platinum TG For iPhone 18PMax/17PMax",
+          "oldStock": 22,
+          "newStock": 24,
+          "delta": 2
+        },
+        {
+          "sku": "8100305642",
+          "name": "iPhone 18 Pro Max 256GB Burgundy",
+          "oldStock": 15,
+          "newStock": 13,
+          "delta": -2
+        },
+        {
+          "sku": "8100034085",
+          "name": "LMA Platinum TG For iPhone 17 Pro Max",
+          "oldStock": 42,
+          "newStock": 43,
+          "delta": 1
+        },
+        {
+          "sku": "8100122759",
+          "name": "iPhone 15 128GB Black",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100122760",
+          "name": "iPhone 15 128GB Pink",
+          "oldStock": 16,
+          "newStock": 15,
+          "delta": -1
+        },
+        {
+          "sku": "8100147097",
+          "name": "MCT Office Home 2024 - CON",
+          "oldStock": 9,
+          "newStock": 8,
+          "delta": -1
+        },
+        {
+          "sku": "8100150115",
+          "name": "STM Origin Sleeve 14\" - Black (iBox)",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100261737",
+          "name": "MB NEO 13 IND/8GB/512GB",
+          "oldStock": 2,
+          "newStock": 1,
+          "delta": -1
+        },
+        {
+          "sku": "8100305626",
+          "name": "iPhone 18 Pro 256GB Burgundy",
+          "oldStock": 4,
+          "newStock": 3,
+          "delta": -1
+        }
+      ],
+      "hash": "c1ca05a8",
+      "durationMs": null,
+      "summary": "Sales rows +33 · Sales qty +33 · Stock rows -3 · Main Stock +1 · 17 SKU stok berubah · Latest date → 2026-12-28"
+    },
+    {
+      "id": "GIT-2AC5C58",
+      "timestamp": "2026-12-28T10:23:53.338Z",
+      "origin": "server",
+      "trigger": "Initial Sync",
+      "syncMode": "public-csv",
+      "status": "Initial Sync",
+      "stockRows": 1786,
+      "salesRows": 6122,
+      "mainTotalStock": 5489,
+      "totalSalesQty": 5876,
+      "maxSalesDate": "2026-12-27",
+      "stockRowsDelta": 0,
+      "salesRowsDelta": 0,
+      "mainStockDelta": 0,
+      "salesQtyDelta": 0,
+      "changedSkus": [],
+      "hash": "8c1148c4",
+      "durationMs": null,
+      "summary": "Initial sync loaded (1.786 Stock rows, 6.122 Sales rows, latest date 2026-12-27)"
+    }
+  ]
+}
