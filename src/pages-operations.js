@@ -565,6 +565,7 @@ export function renderRequestPage(state) {
                      <th class="num">Req Qty</th>
                      <th>Notes</th>
                      <th>Status</th>
+                     <th>Download Table</th>
                      <th style="text-align:right">Update Status</th>
                    </tr>
                  </thead>
@@ -585,8 +586,12 @@ export function renderRequestPage(state) {
                        </td>
                        <td class="num">${fmtInt(r.availableStock)}</td>
                        <td class="num"><strong>${fmtInt(r.requestedQty)}</strong></td>
-                       <td style="max-width:180px;font-size:12px;color:var(--text-secondary)">${escapeHtml(r.notes || '—')}</td>
+                       <td style="max-width:160px;font-size:12px;color:var(--text-secondary)">${escapeHtml(r.notes || '—')}</td>
                        <td>${requestStatusBadge(r.status)}</td>
+                       <td style="white-space:nowrap">
+                         <button class="btn btn-soft btn-sm" data-req-dl-xlsx="${escapeHtml(r.id)}" title="Download Excel Template">Excel</button>
+                         <button class="btn btn-secondary btn-sm" data-req-dl-png="${escapeHtml(r.id)}" title="Download PNG Template">PNG</button>
+                       </td>
                        <td style="text-align:right">
                          <select class="select" data-update-req-status="${escapeHtml(r.id)}" style="height:30px;font-size:12px;padding:0 8px">
                            ${['Pending', 'Approved', 'Rejected', 'Completed']

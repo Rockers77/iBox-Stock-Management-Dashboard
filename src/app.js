@@ -874,6 +874,12 @@ function saveTemplateBatchToHistory(notes = '', requestDate = new Date().toISOSt
       category: it.category,
       availableStock: it.sourceStock,
       requestedQty: it.reqQty,
+      mainStock: it.mainStock,
+      mainSales: it.mainSales,
+      mainDos: it.mainDos,
+      sourceStock: it.sourceStock,
+      sourceSales: it.sourceSales,
+      sourceDos: it.sourceDos,
       requestDate,
       notes: notes || `Batch rotasi dari ${payload.sourceLoc?.code || 'X235'} (${payload.items.length} SKU)`,
     });
@@ -1083,6 +1089,93 @@ function openProductDetailModal(sku) {
   modal.classList.add('open');
 }
 
+function buildSingleRequestTemplatePayload(p, reqCode, srcCode, qty) {
+  const reqLoc = state.model.locations.find((l) => l.code === reqCode);
+  const srcLoc = state.model.locations.find((l) => l.code === srcCode);
+  const reqIsMain = reqLoc?.type === 'main_store';
+  const srcIsMain = srcLoc?.type === 'main_store';
+
+  const reqStock = p.byLocation[reqCode]?.actual ?? (reqIsMain ? p.mainStock : 0);
+  const srcStock = p.byLocation[srcCode]?.actual ?? (srcIsMain ? p.mainStock : 0);
+
+  return {
+    reqLoc,
+    srcLoc,
+    store1Label: `${reqLoc?.name || reqCode} (${reqCode})`,
+    store2Label: `${srcLoc?.name || srcCode} (${srcCode})`,
+    items: [
+      {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        mainStock: reqStock,
+        mainSales: reqIsMain ? p.salesLookbackQty : null,
+        mainDos: reqIsMain ? p.dos : null,
+        sourceStock: srcStock,
+        sourceSales: srcIsMain ? p.salesLookbackQty : null,
+        sourceDos: srcIsMain ? p.dos : null,
+        reqQty: Math.max(1, Number(qty) || 1),
+      },
+    ],
+  };
+}
+
+function downloadHistoryRequestTemplate(reqId, format = 'xlsx') {
+  const rec = state.requests.find((r) => r.id === reqId);
+  if (!rec || !state.model) return;
+  const prod = state.model.products.find((p) => p.sku === rec.sku);
+  const reqIsMain = rec.requestingStoreCode === state.model.meta.mainStoreCode;
+  const srcIsMain = rec.sourceStoreCode === state.model.meta.mainStoreCode;
+
+  const mainStock =
+    rec.mainStock !== null && rec.mainStock !== undefined
+      ? rec.mainStock
+      : (prod?.byLocation?.[rec.requestingStoreCode]?.actual ?? (reqIsMain ? (prod?.mainStock ?? 0) : 0));
+  const mainSales =
+    rec.mainSales !== null && rec.mainSales !== undefined
+      ? rec.mainSales
+      : (reqIsMain ? (prod?.salesLookbackQty ?? null) : null);
+  const mainDos =
+    rec.mainDos !== null && rec.mainDos !== undefined
+      ? rec.mainDos
+      : (reqIsMain ? (prod?.dos ?? null) : null);
+  const sourceStock =
+    rec.sourceStock !== null && rec.sourceStock !== undefined
+      ? rec.sourceStock
+      : (rec.availableStock ?? prod?.byLocation?.[rec.sourceStoreCode]?.actual ?? 0);
+  const sourceSales = srcIsMain ? (prod?.salesLookbackQty ?? null) : null;
+  const sourceDos = srcIsMain ? (prod?.dos ?? null) : null;
+
+  const payload = {
+    store1Label: `${rec.requestingStoreName || rec.requestingStoreCode} (${rec.requestingStoreCode})`,
+    store2Label: `${rec.sourceStoreName || rec.sourceStoreCode} (${rec.sourceStoreCode})`,
+    items: [
+      {
+        sku: rec.sku,
+        name: rec.productName,
+        category: rec.category,
+        mainStock,
+        mainSales,
+        mainDos,
+        sourceStock,
+        sourceSales,
+        sourceDos,
+        reqQty: Math.max(1, Number(rec.requestedQty) || 1),
+      },
+    ],
+  };
+
+  const baseName = `stock-request-${rec.requestingStoreCode}-${rec.sourceStoreCode}-${rec.requestDate || new Date().toISOString().slice(0, 10)}`;
+  if (format === 'png') {
+    exportStockRequestTemplatePng({ ...payload, filename: `${baseName}.png` }).then(() =>
+      showToast(`Tabel PNG untuk ${rec.id} (${rec.sourceStoreCode}) diunduh.`),
+    );
+  } else {
+    exportStockRequestTemplateExcel({ ...payload, filename: `${baseName}.xlsx` });
+    showToast(`Tabel Excel untuk ${rec.id} (${rec.sourceStoreCode}) diunduh.`);
+  }
+}
+
 function openCreateRequestModal(sku, preselectedSourceCode = '') {
   const modal = document.getElementById('request-modal');
   if (!modal || !state.model) return;
@@ -1100,12 +1193,45 @@ function openCreateRequestModal(sku, preselectedSourceCode = '') {
   const suggestedQty = Math.max(1, Math.min(availStock || 1, p.shortageQty || 1));
   const todayIso = new Date().toISOString().slice(0, 10);
 
+  const renderPreviewTable = (reqCode, srcCode, qty) => {
+    const payload = buildSingleRequestTemplatePayload(p, reqCode, srcCode, qty);
+    const it = payload.items[0];
+    return `
+      <table class="email-template-table">
+        <thead>
+          <tr>
+            <th rowspan="2" style="width:38%">Article Description</th>
+            <th colspan="3">${escapeHtml(payload.store1Label)}</th>
+            <th colspan="3">${escapeHtml(payload.store2Label)}</th>
+            <th rowspan="2" class="req-col">REQ</th>
+          </tr>
+          <tr>
+            <th>Stock</th><th>Sales</th><th>Dos</th>
+            <th>Stock</th><th>Sales</th><th>Dos</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>${escapeHtml(it.name)}</td>
+            <td><strong>${fmtInt(it.mainStock)}</strong></td>
+            <td>${it.mainSales !== null ? fmtInt(it.mainSales) : '<span class="na-text">N/A</span>'}</td>
+            <td>${it.mainDos !== null ? fmtDec(it.mainDos, 1) : '<span class="na-text">N/A</span>'}</td>
+            <td><strong style="color:var(--healthy-fg)">${fmtInt(it.sourceStock)}</strong></td>
+            <td>${it.sourceSales !== null ? fmtInt(it.sourceSales) : '<span class="na-text">N/A</span>'}</td>
+            <td>${it.sourceDos !== null ? fmtDec(it.sourceDos, 1) : '<span class="na-text">N/A</span>'}</td>
+            <td class="req-col">${fmtInt(it.reqQty)}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+  };
+
   modal.innerHTML = `
-    <div class="modal-dialog">
+    <div class="modal-dialog" style="max-width:860px">
       <div class="modal-header">
         <div>
-          <h3 id="request-modal-title" style="margin:0;font-size:18px">Create Stock Request</h3>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">Permintaan transfer / rotasi stok antar toko atau Distribution Center</div>
+          <h3 id="request-modal-title" style="margin:0;font-size:18px">Create Manual Stock Request</h3>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px">Saat disubmit, tabel berisi Store, Nama Stock, Stock, Sales, DOS, dan REQ langsung terdownload otomatis</div>
         </div>
         <button class="modal-close" data-close-modal="request-modal" aria-label="Close">×</button>
       </div>
@@ -1113,13 +1239,13 @@ function openCreateRequestModal(sku, preselectedSourceCode = '') {
       <form id="form-create-request">
         <div class="form-row-2">
           <div class="form-field">
-            <label for="rf-req-store">Requesting Store</label>
+            <label for="rf-req-store">Requesting Store (Store Name 1)</label>
             <select id="rf-req-store" class="select" required>
               ${state.model.locations.map((l) => `<option value="${escapeHtml(l.code)}" ${l.code === mainLoc.code ? 'selected' : ''}>${escapeHtml(l.code)} — ${escapeHtml(l.name)}</option>`).join('')}
             </select>
           </div>
           <div class="form-field">
-            <label for="rf-dest-store">Destination Store / DC (Source)</label>
+            <label for="rf-dest-store">Source Store / DC (Store Name 2)</label>
             <select id="rf-dest-store" class="select" required>
               ${otherLocs
                 .map((l) => {
@@ -1148,24 +1274,45 @@ function openCreateRequestModal(sku, preselectedSourceCode = '') {
             <input id="rf-avail" class="input tabular-nums" type="number" value="${availStock}" readonly />
           </div>
           <div class="form-field">
-            <label for="rf-qty">Requested Quantity</label>
+            <label for="rf-qty">Requested Quantity (REQ)</label>
             <input id="rf-qty" class="input tabular-nums" type="number" min="1" max="${Math.max(1, availStock || 999)}" value="${suggestedQty}" required />
           </div>
         </div>
 
-        <div class="form-field">
-          <label for="rf-date">Request Date</label>
-          <input id="rf-date" class="input" type="date" value="${todayIso}" required />
+        <div class="form-row-2">
+          <div class="form-field">
+            <label for="rf-date">Request Date</label>
+            <input id="rf-date" class="input" type="date" value="${todayIso}" required />
+          </div>
+          <div class="form-field">
+            <label for="rf-auto-format">Auto-Download Format saat Create</label>
+            <select id="rf-auto-format" class="select">
+              <option value="xlsx" selected>Excel (.xlsx) — Otomatis Download</option>
+              <option value="png">PNG Image — Otomatis Download</option>
+              <option value="both">Excel (.xlsx) &amp; PNG (Keduanya)</option>
+            </select>
+          </div>
         </div>
 
         <div class="form-field">
           <label for="rf-notes">Notes</label>
-          <textarea id="rf-notes" class="input" rows="3" style="height:auto;padding:10px 12px" placeholder="Contoh: Urgent stockout / fast-moving weekend replenishment…"></textarea>
+          <input id="rf-notes" class="input" type="text" placeholder="Contoh: Request manual urgent stockout dari X148…" />
         </div>
 
-        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+        <!-- Live Preview of the Table That Will Be Auto-Downloaded -->
+        <div style="margin:12px 0 16px">
+          <div style="font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:6px">Preview Tabel yang Akan Otomatis Terdownload:</div>
+          <div id="rf-live-preview" class="email-template-wrap">
+            ${renderPreviewTable(mainLoc.code, defaultSource?.code || otherLocs[0]?.code || 'X148', suggestedQty)}
+          </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
           <button type="button" class="btn btn-secondary" data-close-modal="request-modal">Cancel</button>
-          <button type="submit" class="btn btn-primary">Submit Stock Request</button>
+          <div class="filter-group">
+            <button type="button" id="btn-manual-submit-png" class="btn btn-soft">${ICONS.download} Create &amp; Download PNG</button>
+            <button type="submit" class="btn btn-primary">${ICONS.download} Create &amp; Download Table</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1173,10 +1320,19 @@ function openCreateRequestModal(sku, preselectedSourceCode = '') {
 
   modal.classList.add('open');
 
-  // Dynamically update Available Stock when destination store changes
+  const reqSelect = document.getElementById('rf-req-store');
   const destSelect = document.getElementById('rf-dest-store');
   const availInput = document.getElementById('rf-avail');
   const qtyInput = document.getElementById('rf-qty');
+  const previewBox = document.getElementById('rf-live-preview');
+
+  const refreshPreview = () => {
+    const reqCode = reqSelect?.value || mainLoc.code;
+    const srcCode = destSelect?.value || defaultSource?.code || 'X148';
+    const qty = Math.max(1, Number(qtyInput?.value) || 1);
+    if (previewBox) previewBox.innerHTML = renderPreviewTable(reqCode, srcCode, qty);
+  };
+
   destSelect?.addEventListener('change', () => {
     const code = destSelect.value;
     const avail = p.byLocation[code]?.actual ?? 0;
@@ -1185,37 +1341,68 @@ function openCreateRequestModal(sku, preselectedSourceCode = '') {
       qtyInput.max = String(avail);
       if (Number(qtyInput.value) > avail) qtyInput.value = String(avail);
     }
+    refreshPreview();
   });
+  reqSelect?.addEventListener('change', refreshPreview);
+  qtyInput?.addEventListener('input', refreshPreview);
 
-  document.getElementById('form-create-request')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const reqCode = document.getElementById('rf-req-store').value;
-    const srcCode = document.getElementById('rf-dest-store').value;
-    const reqLoc = state.model.locations.find((l) => l.code === reqCode);
-    const srcLoc = state.model.locations.find((l) => l.code === srcCode);
-    const avail = Number(document.getElementById('rf-avail').value) || 0;
-    const qty = Math.max(1, Number(document.getElementById('rf-qty').value) || 1);
+  const commitManualRequest = async (overrideFormat = null) => {
+    const reqCode = reqSelect.value;
+    const srcCode = destSelect.value;
+    const reqDate = document.getElementById('rf-date').value || todayIso;
+    const notes = document.getElementById('rf-notes').value;
+    const avail = Number(availInput.value) || 0;
+    const qty = Math.max(1, Number(qtyInput.value) || 1);
+    const fmt = overrideFormat || document.getElementById('rf-auto-format')?.value || 'xlsx';
+
+    const payload = buildSingleRequestTemplatePayload(p, reqCode, srcCode, qty);
+    const itemSnap = payload.items[0];
 
     const { record, list } = createStockRequest({
       transferMode: state.ui.request.mode,
       requestingStoreCode: reqCode,
-      requestingStoreName: reqLoc?.name || reqCode,
+      requestingStoreName: payload.reqLoc?.name || reqCode,
       sourceStoreCode: srcCode,
-      sourceStoreName: srcLoc?.name || srcCode,
+      sourceStoreName: payload.srcLoc?.name || srcCode,
       sku: p.sku,
       productName: p.name,
       category: p.category,
       availableStock: avail,
       requestedQty: qty,
-      requestDate: document.getElementById('rf-date').value,
-      notes: document.getElementById('rf-notes').value,
+      mainStock: itemSnap.mainStock,
+      mainSales: itemSnap.mainSales,
+      mainDos: itemSnap.mainDos,
+      sourceStock: itemSnap.sourceStock,
+      sourceSales: itemSnap.sourceSales,
+      sourceDos: itemSnap.sourceDos,
+      requestDate: reqDate,
+      notes,
     });
     state.requests = list;
     closeModal('request-modal');
-    showToast(`Stock Request ${record.id} dibuat (${qty} unit dari ${srcCode}).`);
+
+    // Automatically download the formatted table immediately upon request creation
+    const baseName = `stock-request-${reqCode}-${srcCode}-${reqDate}`;
+    if (fmt === 'xlsx' || fmt === 'both') {
+      exportStockRequestTemplateExcel({ ...payload, filename: `${baseName}.xlsx` });
+    }
+    if (fmt === 'png' || fmt === 'both') {
+      await exportStockRequestTemplatePng({ ...payload, filename: `${baseName}.png` });
+    }
+
+    const fmtText = fmt === 'both' ? 'Excel & PNG' : fmt === 'png' ? 'PNG' : 'Excel (.xlsx)';
+    showToast(`Request ${record.id} dibuat (${qty} unit dari ${srcCode}) — Tabel ${fmtText} otomatis terdownload.`);
     state.ui.page = 'request';
     state.ui.request.selectedSku = p.sku;
     renderAll();
+  };
+
+  document.getElementById('form-create-request')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    commitManualRequest(null);
+  });
+  document.getElementById('btn-manual-submit-png')?.addEventListener('click', () => {
+    commitManualRequest('png');
   });
 }
 
@@ -1488,6 +1675,16 @@ function bindGlobalListeners() {
     }
     if (target.closest('#btn-save-req-batch')) {
       saveTemplateBatchToHistory();
+      return;
+    }
+    const dlHistXlsx = target.closest('[data-req-dl-xlsx]');
+    if (dlHistXlsx) {
+      downloadHistoryRequestTemplate(dlHistXlsx.dataset.reqDlXlsx, 'xlsx');
+      return;
+    }
+    const dlHistPng = target.closest('[data-req-dl-png]');
+    if (dlHistPng) {
+      downloadHistoryRequestTemplate(dlHistPng.dataset.reqDlPng, 'png');
       return;
     }
 
