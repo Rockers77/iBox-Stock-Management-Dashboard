@@ -504,11 +504,19 @@ export function renderRequestPage(state) {
                      .map((p) => {
                        const actionButtons = targetLocations
                          .filter((loc) => (p.byLocation[loc.code]?.actual ?? 0) > 0)
-                         .map((loc) =>
-                           loc.code === 'X235'
-                             ? `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(p.sku)}" title="Tambah ke Template Auto-Rotasi X235">+ X235</button>`
-                             : `<button class="btn btn-secondary btn-sm" data-quick-request="${escapeHtml(p.sku)}" data-source-code="${escapeHtml(loc.code)}" title="Create Request & Auto-Download dari ${escapeHtml(loc.code)}">Req ${escapeHtml(loc.code)}</button>`,
-                         );
+                         .map((loc) => {
+                           if (loc.code === 'X235') {
+                             const inX235 = selectedSkuSet.has(p.sku);
+                             return inX235
+                               ? `<button class="btn btn-sm" style="background:var(--healthy-bg);color:var(--healthy-fg)" data-add-to-draft="${escapeHtml(p.sku)}" title="Sudah masuk template X235">✓ X235</button>`
+                               : `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(p.sku)}" title="Tampung ke Template Auto-Rotasi X235">+ X235</button>`;
+                           }
+                           const qList = state.manualQueues?.[loc.code] || [];
+                           const inQueue = qList.some((qItem) => qItem.sku === p.sku);
+                           return inQueue
+                             ? `<button class="btn btn-sm" style="background:var(--healthy-bg);color:var(--healthy-fg)" data-stage-manual-sku="${escapeHtml(p.sku)}" data-stage-source="${escapeHtml(loc.code)}" title="Sudah ditampung di Keranjang ${escapeHtml(loc.code)} (klik untuk lihat)">✓ ${escapeHtml(loc.code)}</button>`
+                             : `<button class="btn btn-secondary btn-sm" data-stage-manual-sku="${escapeHtml(p.sku)}" data-stage-source="${escapeHtml(loc.code)}" title="Tampung ke Keranjang Request ${escapeHtml(loc.code)}">+ Req ${escapeHtml(loc.code)}</button>`;
+                         });
                        return `
                          <tr class="clickable" data-open-product="${escapeHtml(p.sku)}">
                            <td>
@@ -556,6 +564,9 @@ export function renderRequestPage(state) {
       }
     </div>
 
+    <!-- 2B. Keranjang Request Manual (Staging Queue -> 1 Unified Table & 1x Download) -->
+    ${renderManualStagingCard(state, model, mainLoc)}
+
     <!-- 3. Request History -->
     <article class="card">
       <div class="card-header">
@@ -580,7 +591,7 @@ export function renderRequestPage(state) {
         filteredHistory.length === 0
           ? `<div class="empty-state">
                <h4>Belum ada Stock Request</h4>
-               <p>Klik tombol <strong>Create Stock Request</strong> di atas untuk membuat permintaan rotasi atau transfer stok baru.</p>
+               <p>Klik tombol <strong>+ Req</strong> pada produk di atas untuk menampung permintaan rotasi stok ke dalam satu tabel.</p>
              </div>`
           : `<div class="table-scroll">
                <table class="data-table">
@@ -600,10 +611,16 @@ export function renderRequestPage(state) {
                  </thead>
                  <tbody>
                    ${filteredHistory
-                     .map(
-                       (r) => `
+                     .map((r) => {
+                       const batchCount = r.batchId
+                         ? requests.filter((x) => x.batchId === r.batchId).length
+                         : 1;
+                       return `
                      <tr>
-                       <td><strong>${escapeHtml(r.id)}</strong></td>
+                       <td>
+                         <strong>${escapeHtml(r.id)}</strong>
+                         ${batchCount > 1 ? `<div style="font-size:10.5px;color:var(--blue-600);font-weight:700">Batch · ${batchCount} SKU</div>` : ''}
+                       </td>
                        <td class="tabular-nums">${escapeHtml(r.requestDate)}</td>
                        <td>
                          <div class="product-cell-name">${escapeHtml(r.productName)}</div>
@@ -618,8 +635,8 @@ export function renderRequestPage(state) {
                        <td style="max-width:160px;font-size:12px;color:var(--text-secondary)">${escapeHtml(r.notes || '—')}</td>
                        <td>${requestStatusBadge(r.status)}</td>
                        <td style="white-space:nowrap">
-                         <button class="btn btn-soft btn-sm" data-req-dl-xlsx="${escapeHtml(r.id)}" title="Download Excel Template">Excel</button>
-                         <button class="btn btn-secondary btn-sm" data-req-dl-png="${escapeHtml(r.id)}" title="Download PNG Template">PNG</button>
+                         <button class="btn btn-soft btn-sm" data-req-dl-xlsx="${escapeHtml(r.id)}" title="${batchCount > 1 ? `Download 1 tabel gabungan (${batchCount} SKU)` : 'Download Excel Template'}">Excel${batchCount > 1 ? ` (${batchCount})` : ''}</button>
+                         <button class="btn btn-secondary btn-sm" data-req-dl-png="${escapeHtml(r.id)}" title="${batchCount > 1 ? `Download 1 gambar gabungan (${batchCount} SKU)` : 'Download PNG Template'}">PNG</button>
                        </td>
                        <td style="text-align:right">
                          <select class="select" data-update-req-status="${escapeHtml(r.id)}" style="height:30px;font-size:12px;padding:0 8px">
@@ -629,13 +646,175 @@ export function renderRequestPage(state) {
                          </select>
                        </td>
                      </tr>
-                   `,
-                     )
+                   `;
+                     })
                      .join('')}
                  </tbody>
                </table>
              </div>`
       }
+    </article>
+  `;
+}
+
+function renderManualStagingCard(state, model, mainLoc) {
+  const queues = state.manualQueues || {};
+  const activeStoreCodes = Object.keys(queues).filter((code) => Array.isArray(queues[code]) && queues[code].length > 0);
+  const totalQueuedAll = activeStoreCodes.reduce((sum, code) => sum + queues[code].length, 0);
+
+  if (activeStoreCodes.length === 0) {
+    return `
+      <article id="manual-staging-card" class="card" style="margin-bottom:18px;border-style:dashed;border-color:var(--blue-200);background:linear-gradient(180deg,#f9fbff 0%,#ffffff 100%)">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap">
+          <div>
+            <h2 class="card-title">Keranjang Request Manual — Gabungan 1 Tabel &amp; 1× Download</h2>
+            <p class="card-subtitle">
+              Klik tombol <strong>+ Req X148</strong>, <strong>+ Req BI42</strong>, atau <strong>+ Req BI07</strong> pada beberapa produk di tabel atas. Semua item yang Anda pilih akan tertampung dulu di sini menjadi <strong>1 tabel email yang sama</strong> dan cukup <strong>1× download</strong> (Excel / PNG) setelah selesai memilih.
+            </p>
+          </div>
+          <span class="badge badge-na">0 SKU tertampung</span>
+        </div>
+      </article>
+    `;
+  }
+
+  let activeCode = state.ui.request.activeManualQueueStore;
+  if (!activeCode || !activeStoreCodes.includes(activeCode)) {
+    activeCode = activeStoreCodes[0];
+  }
+  const srcLoc = model.locations.find((l) => l.code === activeCode);
+  const store1Label = `${mainLoc?.name || model.meta.mainStoreName} (${mainLoc?.code || model.meta.mainStoreCode})`;
+  const store2Label = `${srcLoc?.name || activeCode} (${activeCode})`;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const items = (queues[activeCode] || [])
+    .map((entry) => {
+      const p = model.products.find((x) => x.sku === entry.sku);
+      if (!p) return null;
+      const srcStock = p.byLocation[activeCode]?.actual ?? 0;
+      return {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        status: p.status,
+        mainStock: p.mainStock,
+        mainSales: p.salesLookbackQty,
+        mainDos: p.dos,
+        sourceStock: srcStock,
+        reqQty: Math.max(1, Math.min(Math.max(1, srcStock), Number(entry.reqQty) || 1)),
+      };
+    })
+    .filter(Boolean);
+
+  return `
+    <article id="manual-staging-card" class="card" style="margin-bottom:18px;border-color:rgba(43,127,255,0.35)">
+      <div class="card-header">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+            <h2 class="card-title">Keranjang Request Manual — Gabungan 1 Tabel (${escapeHtml(activeCode)})</h2>
+            <span class="badge badge-blue">${totalQueuedAll} SKU tertampung</span>
+          </div>
+          <p class="card-subtitle">
+            Tambahkan sebanyak mungkin produk dari iPhone, iPad, MacBook, atau Accessories — lalu klik sekali untuk simpan ke History &amp; download seluruhnya dalam <strong>1 file tabel</strong>.
+          </p>
+        </div>
+        <div class="filter-group">
+          <button class="btn btn-primary btn-sm" data-commit-manual-queue="${escapeHtml(activeCode)}" data-commit-format="xlsx">
+            ${ICONS.download} Create &amp; Download Excel (${items.length} SKU)
+          </button>
+          <button class="btn btn-soft btn-sm" data-commit-manual-queue="${escapeHtml(activeCode)}" data-commit-format="png">
+            ${ICONS.download} Create &amp; Download PNG
+          </button>
+          <button class="btn btn-secondary btn-sm" data-copy-manual-queue="${escapeHtml(activeCode)}">
+            Copy PNG
+          </button>
+          <button class="btn btn-secondary btn-sm" data-clear-manual-queue="${escapeHtml(activeCode)}">
+            Kosongkan
+          </button>
+        </div>
+      </div>
+
+      ${
+        activeStoreCodes.length > 1
+          ? `<div class="filter-bar" style="margin-bottom:12px">
+               <div class="segmented" role="tablist" aria-label="Pilih Toko di Keranjang Manual">
+                 ${activeStoreCodes
+                   .map((code) => {
+                     const loc = model.locations.find((l) => l.code === code);
+                     return `<button data-manual-queue-tab="${escapeHtml(code)}" class="${code === activeCode ? 'active' : ''}">${escapeHtml(code)} · ${escapeHtml(loc?.name || code)} (${queues[code].length})</button>`;
+                   })
+                   .join('')}
+               </div>
+             </div>`
+          : ''
+      }
+
+      <div class="filter-bar" style="margin-bottom:12px">
+        <div class="filter-group" style="flex:1">
+          <input id="manual-queue-date" class="input" type="date" value="${escapeHtml(state.ui.request.manualQueueDate || todayIso)}" style="width:160px" aria-label="Request Date" />
+          <input id="manual-queue-notes" class="input" type="text" value="${escapeHtml(state.ui.request.manualQueueNotes || '')}" placeholder="Catatan opsional untuk batch request ${escapeHtml(activeCode)}…" style="flex:1;min-width:240px" />
+        </div>
+        <button class="btn btn-secondary btn-sm" data-commit-manual-queue="${escapeHtml(activeCode)}" data-commit-format="both">
+          ${ICONS.download} Download Excel + PNG
+        </button>
+      </div>
+
+      <div class="email-template-wrap">
+        <table class="email-template-table" aria-label="Unified Manual Stock Request Table">
+          <thead>
+            <tr>
+              <th rowspan="2" style="width:36%">Article Description</th>
+              <th colspan="3">${escapeHtml(store1Label)}</th>
+              <th colspan="3">${escapeHtml(store2Label)}</th>
+              <th rowspan="2" class="req-col">REQ</th>
+              <th rowspan="2" class="action-col" title="Hapus baris">×</th>
+            </tr>
+            <tr>
+              <th>Stock</th><th>Sales</th><th>Dos</th>
+              <th>Stock</th><th>Sales</th><th>Dos</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${items
+              .map(
+                (it) => `
+              <tr>
+                <td>
+                  <div style="font-weight:650">${escapeHtml(it.name)}</div>
+                  <div style="font-size:11px;color:var(--text-muted)">${escapeHtml(it.sku)} · ${escapeHtml(it.category)} · ${escapeHtml(it.status)}</div>
+                </td>
+                <td><strong>${fmtInt(it.mainStock)}</strong></td>
+                <td>${fmtInt(it.mainSales)}</td>
+                <td>${it.mainDos !== null ? fmtDec(it.mainDos, 1) : '<span class="na-text">N/A</span>'}</td>
+                <td><strong style="color:var(--healthy-fg)">${fmtInt(it.sourceStock)}</strong></td>
+                <td><span class="na-text">N/A</span></td>
+                <td><span class="na-text">N/A</span></td>
+                <td class="req-col">
+                  <input
+                    type="number"
+                    class="req-qty-input"
+                    min="1"
+                    max="${Math.max(1, it.sourceStock)}"
+                    value="${it.reqQty}"
+                    data-manual-queue-qty="${escapeHtml(it.sku)}"
+                    data-manual-queue-store="${escapeHtml(activeCode)}"
+                    aria-label="REQ quantity for ${escapeHtml(it.name)}"
+                  />
+                </td>
+                <td>
+                  <button class="btn-remove-row" data-remove-manual-queue="${escapeHtml(it.sku)}" data-manual-queue-store="${escapeHtml(activeCode)}" title="Hapus dari keranjang">×</button>
+                </td>
+              </tr>
+            `,
+              )
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11.5px;color:var(--text-muted);flex-wrap:wrap;gap:8px">
+        <span>* Seluruh <strong>${items.length} SKU</strong> untuk <strong>${escapeHtml(activeCode)}</strong> akan digabung menjadi <strong>1 tabel &amp; 1 file</strong> saat download.</span>
+        <span>Total REQ: <strong style="color:var(--text-primary)">${fmtInt(items.reduce((s, i) => s + i.reqQty, 0))} unit</strong> dari ${items.length} SKU</span>
+      </div>
     </article>
   `;
 }

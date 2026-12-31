@@ -31,9 +31,10 @@ function saveStockRequests(list) {
 
 export function createStockRequest(payload) {
   const list = loadStockRequests();
-  const id = `REQ-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+  const id = `REQ-${Date.now().toString(36).toUpperCase().slice(-6)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
   const record = {
     id,
+    batchId: payload.batchId || null,
     transferMode: payload.transferMode || 'store_to_store',
     requestingStoreCode: payload.requestingStoreCode,
     requestingStoreName: payload.requestingStoreName,
@@ -72,4 +73,29 @@ export function updateStockRequestStatus(id, status) {
 export function deleteStockRequest(id) {
   const list = loadStockRequests().filter((item) => item.id !== id);
   return saveStockRequests(list);
+}
+
+const MANUAL_QUEUE_KEY = 'ibox_stock_dashboard_manual_queues_v1';
+
+export function loadManualQueues() {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(MANUAL_QUEUE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveManualQueues(queues) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MANUAL_QUEUE_KEY, JSON.stringify(queues || {}));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+  return queues || {};
 }

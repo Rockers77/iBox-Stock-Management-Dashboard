@@ -18,6 +18,8 @@ import {
   loadStockRequests,
   createStockRequest,
   updateStockRequestStatus,
+  loadManualQueues,
+  saveManualQueues,
 } from './requests-store.js';
 import {
   exportToCsv,
@@ -83,6 +85,7 @@ const state = {
   model: null,
   weather: null,
   requests: loadStockRequests(),
+  manualQueues: loadManualQueues(),
   browserLogs: loadBrowserRefreshLogs(),
   serverLogs: [],
   lastFingerprint: null,
@@ -124,6 +127,9 @@ const state = {
       templateSourceCode: 'X235',
       draftItems: [],
       draftInitialized: false,
+      activeManualQueueStore: '',
+      manualQueueDate: '',
+      manualQueueNotes: '',
       search: '',
       category: 'Device',
       onlyAvailable: false,
@@ -1122,59 +1128,208 @@ function buildSingleRequestTemplatePayload(p, reqCode, srcCode, qty) {
   };
 }
 
+function stageSkuIntoManualQueue(sku, sourceCode) {
+  if (!state.model) return;
+  const p = state.model.products.find((x) => x.sku === sku);
+  if (!p) return;
+
+  // Resolve best available source if none explicitly passed (e.g. from Stock Rotation or Product Detail)
+  let targetCode = sourceCode;
+  if (!targetCode) {
+    targetCode = p.availableSources?.[0]?.code || 'X235';
+  }
+
+  // If target is X235, stage directly into the X235 Auto-Rotation Email Template
+  if (targetCode === 'X235') {
+    const exists = state.ui.request.draftItems.some((d) => d.sku === sku);
+    if (!exists) {
+      const avail = p.byLocation['X235']?.actual ?? 1;
+      const qty = Math.max(1, Math.min(Math.max(1, avail), p.shortageQty || 1));
+      state.ui.request.draftItems.push({ sku, reqQty: qty });
+      showToast(`${p.name} ditampung ke Template X235 (total ${state.ui.request.draftItems.length} SKU).`);
+    } else {
+      showToast(`${p.name} sudah ada di Template X235.`);
+    }
+    renderAll();
+    return;
+  }
+
+  // Otherwise stage into that store/DC's persistent Manual Request Queue
+  const currentList = Array.isArray(state.manualQueues[targetCode]) ? [...state.manualQueues[targetCode]] : [];
+  const exists = currentList.some((item) => item.sku === sku);
+  if (exists) {
+    state.ui.request.activeManualQueueStore = targetCode;
+    renderPage();
+    document.getElementById('manual-staging-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    showToast(`${p.name} sudah ada di Keranjang Request ${targetCode} (${currentList.length} SKU).`);
+    return;
+  }
+
+  const avail = p.byLocation[targetCode]?.actual ?? 1;
+  const suggestedQty = Math.max(1, Math.min(Math.max(1, avail), p.shortageQty || 1));
+  currentList.push({ sku, reqQty: suggestedQty });
+  state.manualQueues = saveManualQueues({ ...state.manualQueues, [targetCode]: currentList });
+  state.ui.request.activeManualQueueStore = targetCode;
+  renderAll();
+  showToast(`${p.name} ditampung ke Keranjang ${targetCode} (${currentList.length} SKU · siap 1× download).`);
+}
+
+function buildManualQueuePayload(sourceCode) {
+  if (!state.model) return null;
+  const mainLoc = state.model.locations.find((l) => l.type === 'main_store') || state.model.locations[0];
+  const srcLoc = state.model.locations.find((l) => l.code === sourceCode);
+  const rawList = state.manualQueues?.[sourceCode] || [];
+
+  const items = rawList
+    .map((entry) => {
+      const p = state.model.products.find((x) => x.sku === entry.sku);
+      if (!p) return null;
+      const srcStock = p.byLocation[sourceCode]?.actual ?? 0;
+      return {
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        mainStock: p.mainStock,
+        mainSales: p.salesLookbackQty,
+        mainDos: p.dos,
+        sourceStock: srcStock,
+        sourceSales: null,
+        sourceDos: null,
+        reqQty: Math.max(1, Math.min(Math.max(1, srcStock), Number(entry.reqQty) || 1)),
+      };
+    })
+    .filter(Boolean);
+
+  return {
+    mainLoc,
+    srcLoc,
+    store1Label: `${mainLoc?.name || state.model.meta.mainStoreName} (${mainLoc?.code || state.model.meta.mainStoreCode})`,
+    store2Label: `${srcLoc?.name || sourceCode} (${sourceCode})`,
+    items,
+  };
+}
+
+async function commitManualQueue(sourceCode, format = 'xlsx') {
+  const payload = buildManualQueuePayload(sourceCode);
+  if (!payload || !payload.items.length) {
+    showToast(`Keranjang Request ${sourceCode} masih kosong.`);
+    return;
+  }
+  const reqDate =
+    document.getElementById('manual-queue-date')?.value ||
+    state.ui.request.manualQueueDate ||
+    new Date().toISOString().slice(0, 10);
+  const notes =
+    document.getElementById('manual-queue-notes')?.value ||
+    state.ui.request.manualQueueNotes ||
+    `Batch request manual dari ${sourceCode} (${payload.items.length} SKU)`;
+  const batchId = `BATCH-${Date.now().toString(36).toUpperCase()}`;
+
+  let latestList = state.requests;
+  for (const it of payload.items) {
+    const res = createStockRequest({
+      batchId,
+      transferMode: payload.srcLoc?.type === 'dc' ? 'dc_to_store' : 'store_to_store',
+      requestingStoreCode: payload.mainLoc?.code || state.model.meta.mainStoreCode,
+      requestingStoreName: payload.mainLoc?.name || state.model.meta.mainStoreName,
+      sourceStoreCode: sourceCode,
+      sourceStoreName: payload.srcLoc?.name || sourceCode,
+      sku: it.sku,
+      productName: it.name,
+      category: it.category,
+      availableStock: it.sourceStock,
+      requestedQty: it.reqQty,
+      mainStock: it.mainStock,
+      mainSales: it.mainSales,
+      mainDos: it.mainDos,
+      sourceStock: it.sourceStock,
+      sourceSales: null,
+      sourceDos: null,
+      requestDate: reqDate,
+      notes,
+    });
+    latestList = res.list;
+  }
+  state.requests = latestList;
+
+  // Download 1 unified file containing ALL staged items for this store/DC
+  const baseName = `stock-request-${payload.mainLoc?.code || 'X089'}-${sourceCode}-${reqDate}`;
+  if (format === 'xlsx' || format === 'both') {
+    exportStockRequestTemplateExcel({ ...payload, filename: `${baseName}.xlsx` });
+  }
+  if (format === 'png' || format === 'both') {
+    await exportStockRequestTemplatePng({ ...payload, filename: `${baseName}.png` });
+  }
+
+  // Clear this store's staging queue after finalizing
+  const nextQueues = { ...state.manualQueues };
+  delete nextQueues[sourceCode];
+  state.manualQueues = saveManualQueues(nextQueues);
+  state.ui.request.manualQueueNotes = '';
+  renderAll();
+
+  const fmtText = format === 'both' ? 'Excel & PNG' : format === 'png' ? 'PNG' : 'Excel (.xlsx)';
+  showToast(`${payload.items.length} SKU (${sourceCode}) disimpan & diunduh dalam 1 file ${fmtText}.`);
+}
+
 function downloadHistoryRequestTemplate(reqId, format = 'xlsx') {
   const rec = state.requests.find((r) => r.id === reqId);
   if (!rec || !state.model) return;
-  const prod = state.model.products.find((p) => p.sku === rec.sku);
+
+  // If this record is part of a multi-item batch, export the entire combined batch as 1 table!
+  const batchRecords = rec.batchId
+    ? state.requests.filter((r) => r.batchId === rec.batchId).reverse()
+    : [rec];
+
   const reqIsMain = rec.requestingStoreCode === state.model.meta.mainStoreCode;
   const srcIsMain = rec.sourceStoreCode === state.model.meta.mainStoreCode;
 
-  const mainStock =
-    rec.mainStock !== null && rec.mainStock !== undefined
-      ? rec.mainStock
-      : (prod?.byLocation?.[rec.requestingStoreCode]?.actual ?? (reqIsMain ? (prod?.mainStock ?? 0) : 0));
-  const mainSales =
-    rec.mainSales !== null && rec.mainSales !== undefined
-      ? rec.mainSales
-      : (reqIsMain ? (prod?.salesLookbackQty ?? null) : null);
-  const mainDos =
-    rec.mainDos !== null && rec.mainDos !== undefined
-      ? rec.mainDos
-      : (reqIsMain ? (prod?.dos ?? null) : null);
-  const sourceStock =
-    rec.sourceStock !== null && rec.sourceStock !== undefined
-      ? rec.sourceStock
-      : (rec.availableStock ?? prod?.byLocation?.[rec.sourceStoreCode]?.actual ?? 0);
-  const sourceSales = srcIsMain ? (prod?.salesLookbackQty ?? null) : null;
-  const sourceDos = srcIsMain ? (prod?.dos ?? null) : null;
+  const items = batchRecords.map((row) => {
+    const prod = state.model.products.find((p) => p.sku === row.sku);
+    const mainStock =
+      row.mainStock !== null && row.mainStock !== undefined
+        ? row.mainStock
+        : (prod?.byLocation?.[row.requestingStoreCode]?.actual ?? (reqIsMain ? (prod?.mainStock ?? 0) : 0));
+    const mainSales =
+      row.mainSales !== null && row.mainSales !== undefined
+        ? row.mainSales
+        : (reqIsMain ? (prod?.salesLookbackQty ?? null) : null);
+    const mainDos =
+      row.mainDos !== null && row.mainDos !== undefined
+        ? row.mainDos
+        : (reqIsMain ? (prod?.dos ?? null) : null);
+    const sourceStock =
+      row.sourceStock !== null && row.sourceStock !== undefined
+        ? row.sourceStock
+        : (row.availableStock ?? prod?.byLocation?.[row.sourceStoreCode]?.actual ?? 0);
+    return {
+      sku: row.sku,
+      name: row.productName,
+      category: row.category,
+      mainStock,
+      mainSales,
+      mainDos,
+      sourceStock,
+      sourceSales: srcIsMain ? (prod?.salesLookbackQty ?? null) : null,
+      sourceDos: srcIsMain ? (prod?.dos ?? null) : null,
+      reqQty: Math.max(1, Number(row.requestedQty) || 1),
+    };
+  });
 
   const payload = {
     store1Label: `${rec.requestingStoreName || rec.requestingStoreCode} (${rec.requestingStoreCode})`,
     store2Label: `${rec.sourceStoreName || rec.sourceStoreCode} (${rec.sourceStoreCode})`,
-    items: [
-      {
-        sku: rec.sku,
-        name: rec.productName,
-        category: rec.category,
-        mainStock,
-        mainSales,
-        mainDos,
-        sourceStock,
-        sourceSales,
-        sourceDos,
-        reqQty: Math.max(1, Number(rec.requestedQty) || 1),
-      },
-    ],
+    items,
   };
 
   const baseName = `stock-request-${rec.requestingStoreCode}-${rec.sourceStoreCode}-${rec.requestDate || new Date().toISOString().slice(0, 10)}`;
   if (format === 'png') {
     exportStockRequestTemplatePng({ ...payload, filename: `${baseName}.png` }).then(() =>
-      showToast(`Tabel PNG untuk ${rec.id} (${rec.sourceStoreCode}) diunduh.`),
+      showToast(`Tabel PNG (${items.length} SKU · ${rec.sourceStoreCode}) diunduh.`),
     );
   } else {
     exportStockRequestTemplateExcel({ ...payload, filename: `${baseName}.xlsx` });
-    showToast(`Tabel Excel untuk ${rec.id} (${rec.sourceStoreCode}) diunduh.`);
+    showToast(`Tabel Excel (${items.length} SKU · ${rec.sourceStoreCode}) diunduh.`);
   }
 }
 
@@ -1450,11 +1605,65 @@ function bindGlobalListeners() {
       return;
     }
 
-    // Quick Stock Request button (check BEFORE row click!)
+    // Quick Stock Request button (from Stock Rotation / Product Detail) -> stages into queue so user can batch multiple items!
     const quickReq = target.closest('[data-quick-request]');
     if (quickReq) {
       e.stopPropagation();
-      openCreateRequestModal(quickReq.dataset.quickRequest, quickReq.dataset.sourceCode || '');
+      closeModal('product-modal');
+      stageSkuIntoManualQueue(quickReq.dataset.quickRequest, quickReq.dataset.sourceCode || '');
+      return;
+    }
+
+    // Stage item into Manual Request Queue (from Cek Manual Stok)
+    const stageManualBtn = target.closest('[data-stage-manual-sku]');
+    if (stageManualBtn) {
+      e.stopPropagation();
+      stageSkuIntoManualQueue(stageManualBtn.dataset.stageManualSku, stageManualBtn.dataset.stageSource);
+      return;
+    }
+
+    // Manual Staging Queue controls (tab switch, remove row, clear, copy PNG, 1x commit & download)
+    const mqTab = target.closest('[data-manual-queue-tab]');
+    if (mqTab) {
+      state.ui.request.activeManualQueueStore = mqTab.dataset.manualQueueTab;
+      renderPage();
+      return;
+    }
+    const mqRemove = target.closest('[data-remove-manual-queue]');
+    if (mqRemove) {
+      const sku = mqRemove.dataset.removeManualQueue;
+      const storeCode = mqRemove.dataset.manualQueueStore;
+      const nextList = (state.manualQueues[storeCode] || []).filter((i) => i.sku !== sku);
+      const nextQueues = { ...state.manualQueues };
+      if (nextList.length) nextQueues[storeCode] = nextList;
+      else delete nextQueues[storeCode];
+      state.manualQueues = saveManualQueues(nextQueues);
+      renderAll();
+      return;
+    }
+    const mqClear = target.closest('[data-clear-manual-queue]');
+    if (mqClear) {
+      const storeCode = mqClear.dataset.clearManualQueue;
+      const nextQueues = { ...state.manualQueues };
+      delete nextQueues[storeCode];
+      state.manualQueues = saveManualQueues(nextQueues);
+      renderAll();
+      showToast(`Keranjang Request ${storeCode} dikosongkan.`);
+      return;
+    }
+    const mqCopy = target.closest('[data-copy-manual-queue]');
+    if (mqCopy) {
+      const payload = buildManualQueuePayload(mqCopy.dataset.copyManualQueue);
+      if (payload && payload.items.length) {
+        copyStockRequestTemplatePng(payload).then((ok) => {
+          showToast(ok ? `Tabel PNG (${payload.items.length} SKU) disalin ke clipboard!` : 'Clipboard PNG tidak didukung browser; gunakan tombol Download PNG.');
+        });
+      }
+      return;
+    }
+    const mqCommit = target.closest('[data-commit-manual-queue]');
+    if (mqCommit) {
+      commitManualQueue(mqCommit.dataset.commitManualQueue, mqCommit.dataset.commitFormat || 'xlsx');
       return;
     }
 
@@ -1832,6 +2041,25 @@ function bindGlobalListeners() {
         item.reqQty = Math.max(1, Math.min(Math.max(1, maxAvail), Number(e.target.value) || 1));
         renderPage();
       }
+    }
+    if (e.target.dataset?.manualQueueQty) {
+      const sku = e.target.dataset.manualQueueQty;
+      const storeCode = e.target.dataset.manualQueueStore;
+      const list = [...(state.manualQueues[storeCode] || [])];
+      const entry = list.find((d) => d.sku === sku);
+      const prod = state.model?.products.find((p) => p.sku === sku);
+      const maxAvail = prod?.byLocation?.[storeCode]?.actual ?? 1;
+      if (entry) {
+        entry.reqQty = Math.max(1, Math.min(Math.max(1, maxAvail), Number(e.target.value) || 1));
+        state.manualQueues = saveManualQueues({ ...state.manualQueues, [storeCode]: list });
+        renderPage();
+      }
+    }
+    if (e.target.id === 'manual-queue-date') {
+      state.ui.request.manualQueueDate = e.target.value;
+    }
+    if (e.target.id === 'manual-queue-notes') {
+      state.ui.request.manualQueueNotes = e.target.value;
     }
   });
 
