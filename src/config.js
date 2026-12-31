@@ -18,6 +18,7 @@ export const WEATHER_PRESETS = [
 ];
 
 export const DEFAULT_SETTINGS = {
+  settingsVersion: 2,
   spreadsheetId: '1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ',
   spreadsheetName: 'Dashboard 2',
   stockSheetName: 'Stock',
@@ -27,7 +28,7 @@ export const DEFAULT_SETTINGS = {
   mainStoreCode: 'X089',
   mainStoreDisplayName: 'iBox Lippo Plaza Kendari',
   preferLiveSheetFetch: true,
-  autoRefreshMinutes: 15,
+  autoRefreshMinutes: 0, // Off (Manual Only) by default so auto-refresh never clutters Refresh Log
   salesLookback: '30', // '7' | '14' | '30' | '60' | '90' | 'mtd' | 'all'
   includeNonSellable: false,
   dosThresholds: {
@@ -46,7 +47,7 @@ export function loadSettings() {
     const raw = localStorage.getItem(STORAGE_KEYS.SETTINGS);
     if (!raw) return structuredClone(DEFAULT_SETTINGS);
     const parsed = JSON.parse(raw);
-    return {
+    const merged = {
       ...DEFAULT_SETTINGS,
       ...parsed,
       dosThresholds: {
@@ -58,6 +59,13 @@ export function loadSettings() {
         ...(parsed.weatherLocation || {}),
       },
     };
+    // One-time migration from v1 default (15 min) to v2 default (Manual Only / 0)
+    if ((parsed.settingsVersion || 1) < 2) {
+      merged.autoRefreshMinutes = 0;
+      merged.settingsVersion = 2;
+      localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
   }

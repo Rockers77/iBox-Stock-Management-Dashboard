@@ -86,6 +86,7 @@ const state = {
   browserLogs: loadBrowserRefreshLogs(),
   serverLogs: [],
   lastFingerprint: null,
+  lastCheckedAt: null,
   unreadDataUpdates: 0,
   nextAutoRefreshAt: null,
   charts: {},
@@ -224,26 +225,31 @@ async function loadInventory({ forceLive = false, trigger = 'Manual Refresh' } =
     }
 
     state.lastFingerprint = nextFp;
-    const { list } = appendBrowserRefreshLog({
-      timestamp: parsed.syncedAt || new Date().toISOString(),
-      trigger,
-      syncMode: parsed.syncMode,
-      status,
-      stockRows: nextFp.stockRows,
-      salesRows: nextFp.salesRows,
-      mainTotalStock: nextFp.mainTotalStock,
-      totalSalesQty: nextFp.totalSalesQty,
-      maxSalesDate: nextFp.maxSalesDate,
-      stockRowsDelta: diff.stockRowsDelta,
-      salesRowsDelta: diff.salesRowsDelta,
-      mainStockDelta: diff.mainStockDelta,
-      salesQtyDelta: diff.salesQtyDelta,
-      changedSkus: diff.changedSkus,
-      hash: nextFp.combinedHash,
-      durationMs: Date.now() - startedAt,
-      summary: diff.summary,
-    });
-    state.browserLogs = list;
+    state.lastCheckedAt = new Date().toISOString();
+
+    // Only record genuine data updates (or first-ever baseline) so Refresh Log is never cluttered by No Change checks
+    if (status === 'Data Updated' || status === 'Initial Sync') {
+      const { list } = appendBrowserRefreshLog({
+        timestamp: parsed.syncedAt || new Date().toISOString(),
+        trigger,
+        syncMode: parsed.syncMode,
+        status,
+        stockRows: nextFp.stockRows,
+        salesRows: nextFp.salesRows,
+        mainTotalStock: nextFp.mainTotalStock,
+        totalSalesQty: nextFp.totalSalesQty,
+        maxSalesDate: nextFp.maxSalesDate,
+        stockRowsDelta: diff.stockRowsDelta,
+        salesRowsDelta: diff.salesRowsDelta,
+        mainStockDelta: diff.mainStockDelta,
+        salesQtyDelta: diff.salesQtyDelta,
+        changedSkus: diff.changedSkus,
+        hash: nextFp.combinedHash,
+        durationMs: Date.now() - startedAt,
+        summary: diff.summary,
+      });
+      state.browserLogs = list;
+    }
 
     if (status === 'Data Updated' && state.ui.page !== 'logs') {
       state.unreadDataUpdates += 1;

@@ -1056,26 +1056,25 @@ export function renderRefreshLogPage(state) {
   const updateLogs = allLogs.filter((l) => l.status === 'Data Updated');
   const lastUpdate = updateLogs[0] || allLogs[0] || null;
   const refreshMins = Number(settings.autoRefreshMinutes) || 0;
-  const nextCheckLabel =
-    refreshMins > 0 && state.nextAutoRefreshAt
-      ? fmtTimestamp(state.nextAutoRefreshAt, tz)
-      : 'Manual Only';
+  const lastCheckedLabel = state.lastCheckedAt
+    ? fmtTimestamp(state.lastCheckedAt, tz)
+    : '—';
 
   const modeLabel =
-    model.meta.syncMode === 'live-google-sheets'
-      ? 'Live Google Sheets'
-      : 'Synced Snapshot';
+    refreshMins > 0
+      ? `Auto (${refreshMins}m)`
+      : 'Manual Refresh';
 
   return `
     <!-- Top KPI Summary Cards -->
     <section class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
       <div class="kpi-card" data-nav-page="settings">
         <div class="kpi-top">
-          <span class="kpi-label">Auto-Refresh Mode</span>
+          <span class="kpi-label">Refresh Mode</span>
           <span class="kpi-icon" style="background:var(--blue-50);color:var(--blue-600)">${ICONS.refresh}</span>
         </div>
         <div class="kpi-value" style="font-size:20px">${escapeHtml(modeLabel)}</div>
-        <div class="kpi-foot"><span>${refreshMins > 0 ? `Every ${refreshMins} min` : 'Manual'}</span><span>Next: ${escapeHtml(nextCheckLabel.split(' ').slice(-1)[0] || nextCheckLabel)}</span></div>
+        <div class="kpi-foot"><span>${model.meta.syncMode === 'live-google-sheets' ? 'Live Sheet' : 'Snapshot'}</span><span>Checked: ${escapeHtml(lastCheckedLabel.split(' ').slice(-1)[0] || lastCheckedLabel)}</span></div>
       </div>
 
       <div class="kpi-card">
@@ -1093,7 +1092,7 @@ export function renderRefreshLogPage(state) {
           <span class="kpi-icon" style="background:var(--overstock-bg);color:var(--overstock-fg)">${ICONS.history}</span>
         </div>
         <div class="kpi-value tabular-nums" style="color:var(--blue-600)">${fmtInt(updateLogs.length)}</div>
-        <div class="kpi-foot"><span>Total logged checks</span><span>${fmtInt(allLogs.length)} events</span></div>
+        <div class="kpi-foot"><span>Hanya catat update</span><span>${fmtInt(allLogs.length)} total log</span></div>
       </div>
 
       <div class="kpi-card">
@@ -1106,13 +1105,11 @@ export function renderRefreshLogPage(state) {
       </div>
     </section>
 
-    <!-- How Auto-Refresh Works Banner -->
+    <!-- How Refresh Works Banner -->
     <div class="info-banner" style="flex-wrap:nowrap">
       <div style="min-width:0">
-        <strong>Auto-Refresh Aktif:</strong>
-        Live sync langsung dari Google Sheets <strong>Dashboard 2</strong> setiap
-        <strong>${refreshMins > 0 ? `${refreshMins} menit` : 'manual refresh'}</strong> (atur di Settings) ·
-        Background snapshot via <strong>GitHub Actions</strong> setiap 30 menit saat ada perubahan.
+        <strong>${refreshMins > 0 ? `Auto-Refresh (${refreshMins} menit)` : 'Auto-Refresh Dimatikan (Manual Mode)'}:</strong>
+        Log ini <strong>hanya mencatat saat ada perubahan nyata</strong> pada Google Sheets <strong>Dashboard 2</strong> agar riwayat update tidak pernah tertimpa. Klik tombol di kanan untuk cek pembaruan kapan saja.
       </div>
       <button id="btn-log-check-now" class="btn btn-primary btn-sm" style="flex-shrink:0">
         ${ICONS.refresh} Check &amp; Refresh Now
@@ -1124,7 +1121,7 @@ export function renderRefreshLogPage(state) {
       <div class="card-header">
         <div>
           <h2 class="card-title">Data Refresh &amp; Sheet Update Log</h2>
-          <p class="card-subtitle">Riwayat sinkronisasi live browser dan GitHub Actions — menampilkan perubahan jumlah baris, stok utama, tanggal sales terbaru, dan detail SKU berubah</p>
+          <p class="card-subtitle">Riwayat perubahan aktual dari Google Sheets — menampilkan selisih baris Stock/Sales, stok utama, tanggal sales terbaru, dan detail SKU berubah</p>
         </div>
         <div class="filter-group">
           <button class="btn btn-secondary btn-sm" data-export="logs-csv">${ICONS.download} CSV</button>
@@ -1137,7 +1134,7 @@ export function renderRefreshLogPage(state) {
         <div class="segmented" role="group" aria-label="Filter Log Status">
           <button data-log-status="all" class="${ui.logs.status === 'all' ? 'active' : ''}">All (${allLogs.length})</button>
           <button data-log-status="Data Updated" class="${ui.logs.status === 'Data Updated' ? 'active' : ''}">Data Updated (${updateLogs.length})</button>
-          <button data-log-status="No Change" class="${ui.logs.status === 'No Change' ? 'active' : ''}">No Change</button>
+          <button data-log-status="Initial Sync" class="${ui.logs.status === 'Initial Sync' ? 'active' : ''}">Initial Sync</button>
           <button data-log-status="Error" class="${ui.logs.status === 'Error' ? 'active' : ''}">Error</button>
         </div>
 

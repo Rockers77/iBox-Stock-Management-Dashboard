@@ -166,7 +166,13 @@ export function loadBrowserRefreshLogs() {
     const raw = localStorage.getItem(SYNC_LOG_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    // Keep only actual sheet updates, initial baseline, or errors (drop noisy No Change entries)
+    const cleaned = parsed.filter((e) => e && e.status !== 'No Change');
+    if (cleaned.length !== parsed.length) {
+      localStorage.setItem(SYNC_LOG_STORAGE_KEY, JSON.stringify(cleaned));
+    }
+    return cleaned;
   } catch {
     return [];
   }
