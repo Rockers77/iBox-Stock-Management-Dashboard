@@ -1,8 +1,135 @@
 {
   "spreadsheetId": "1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ",
   "spreadsheetName": "Dashboard 2",
-  "updatedAt": "2026-12-30T08:08:29.861Z",
+  "updatedAt": "2026-12-31T09:25:52.328Z",
   "entries": [
+    {
+      "id": "SRV-MYBCZKIH",
+      "timestamp": "2026-12-31T09:25:52.328Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1800,
+      "salesRows": 6242,
+      "mainTotalStock": 5415,
+      "totalSalesQty": 5994,
+      "maxSalesDate": "2026-12-30",
+      "stockRowsDelta": 23,
+      "salesRowsDelta": 38,
+      "mainStockDelta": -45,
+      "salesQtyDelta": 38,
+      "changedSkus": [
+        {
+          "sku": "2200001455",
+          "name": "IBOX SHOPPING BAG REGULER",
+          "oldStock": 2003,
+          "newStock": 1975,
+          "delta": -28
+        },
+        {
+          "sku": "8100020591",
+          "name": "APP 20W USB-C POWER ADAPTER-ITS (NEW)",
+          "oldStock": 138,
+          "newStock": 133,
+          "delta": -5
+        },
+        {
+          "sku": "8100305642",
+          "name": "iPhone 18 Pro Max 256GB Burgundy",
+          "oldStock": 11,
+          "newStock": 6,
+          "delta": -5
+        },
+        {
+          "sku": "8100305643",
+          "name": "iPhone 18 Pro Max 256GB Glacier",
+          "oldStock": 11,
+          "newStock": 14,
+          "delta": 3
+        },
+        {
+          "sku": "8100301518",
+          "name": "CRR Case iP18 PM Urban KS Clear",
+          "oldStock": 6,
+          "newStock": 4,
+          "delta": -2
+        },
+        {
+          "sku": "8100033675",
+          "name": "iPad 11 (A16) Wifi 128GB Yellow",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100122762",
+          "name": "iPhone 15 128GB Blue",
+          "oldStock": 13,
+          "newStock": 12,
+          "delta": -1
+        },
+        {
+          "sku": "8100127803",
+          "name": "APP PENCIL (USB-C)",
+          "oldStock": 14,
+          "newStock": 13,
+          "delta": -1
+        },
+        {
+          "sku": "8100227168",
+          "name": "APP AIRPODS PRO (3RD GEN)",
+          "oldStock": 4,
+          "newStock": 3,
+          "delta": -1
+        },
+        {
+          "sku": "8100261550",
+          "name": "iPad Air 11 (M4) Cell 128GB Blue",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100265017",
+          "name": "LMA Platinum TG For iPhone 18PMax/17PMax",
+          "oldStock": 24,
+          "newStock": 23,
+          "delta": -1
+        },
+        {
+          "sku": "8100305625",
+          "name": "iPhone 18 Pro 256GB Silver",
+          "oldStock": 3,
+          "newStock": 2,
+          "delta": -1
+        },
+        {
+          "sku": "8100305626",
+          "name": "iPhone 18 Pro 256GB Burgundy",
+          "oldStock": 2,
+          "newStock": 1,
+          "delta": -1
+        },
+        {
+          "sku": "8100305627",
+          "name": "iPhone 18 Pro 256GB Glacier",
+          "oldStock": 2,
+          "newStock": 1,
+          "delta": -1
+        },
+        {
+          "sku": "8100305641",
+          "name": "iPhone 18 Pro Max 256GB Silver",
+          "oldStock": 7,
+          "newStock": 8,
+          "delta": 1
+        }
+      ],
+      "hash": "10bbe934",
+      "durationMs": 1355,
+      "summary": "Sales rows +38 · Sales qty +38 · Stock rows +23 · Main Stock -45 · 17 SKU stok berubah · Latest date → 2026-12-30"
+    },
     {
       "id": "SRV-MY9US7PB",
       "timestamp": "2026-12-30T08:08:29.861Z",
