@@ -1,8 +1,135 @@
 {
   "spreadsheetId": "1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ",
   "spreadsheetName": "Dashboard 2",
-  "updatedAt": "2026-12-31T09:25:52.328Z",
+  "updatedAt": "2026-12-31T22:52:04.018Z",
   "entries": [
+    {
+      "id": "SRV-MYC5SCCK",
+      "timestamp": "2026-12-31T22:52:04.018Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1793,
+      "salesRows": 6242,
+      "mainTotalStock": 5377,
+      "totalSalesQty": 5994,
+      "maxSalesDate": "2026-12-30",
+      "stockRowsDelta": -7,
+      "salesRowsDelta": 0,
+      "mainStockDelta": -38,
+      "salesQtyDelta": 0,
+      "changedSkus": [
+        {
+          "sku": "2200001455",
+          "name": "IBOX SHOPPING BAG REGULER",
+          "oldStock": 1975,
+          "newStock": 1967,
+          "delta": -8
+        },
+        {
+          "sku": "8100020591",
+          "name": "APP 20W USB-C POWER ADAPTER-ITS (NEW)",
+          "oldStock": 133,
+          "newStock": 127,
+          "delta": -6
+        },
+        {
+          "sku": "2200001456",
+          "name": "IBOX SHOPPING BAG LARGE",
+          "oldStock": 392,
+          "newStock": 387,
+          "delta": -5
+        },
+        {
+          "sku": "8100305642",
+          "name": "iPhone 18 Pro Max 256GB Burgundy",
+          "oldStock": 6,
+          "newStock": 3,
+          "delta": -3
+        },
+        {
+          "sku": "8100002582",
+          "name": "LMA Tempered Glass iPhone 16 Pro + App",
+          "oldStock": 20,
+          "newStock": 18,
+          "delta": -2
+        },
+        {
+          "sku": "8100305641",
+          "name": "iPhone 18 Pro Max 256GB Silver",
+          "oldStock": 8,
+          "newStock": 6,
+          "delta": -2
+        },
+        {
+          "sku": "8100002578",
+          "name": "LMA Tempered Glass iPhone 16 + App",
+          "oldStock": 17,
+          "newStock": 16,
+          "delta": -1
+        },
+        {
+          "sku": "8100122760",
+          "name": "iPhone 15 128GB Pink",
+          "oldStock": 10,
+          "newStock": 9,
+          "delta": -1
+        },
+        {
+          "sku": "8100122762",
+          "name": "iPhone 15 128GB Blue",
+          "oldStock": 12,
+          "newStock": 11,
+          "delta": -1
+        },
+        {
+          "sku": "8100130654",
+          "name": "LMA Tempered Glass iPhone 15 + App",
+          "oldStock": 21,
+          "newStock": 20,
+          "delta": -1
+        },
+        {
+          "sku": "8100226822",
+          "name": "iPhone 17 Pro Max 256GB Cosmic Orange",
+          "oldStock": 9,
+          "newStock": 8,
+          "delta": -1
+        },
+        {
+          "sku": "8100233997",
+          "name": "iPad Pro 13 8th Gen Wifi 256GB SB M5",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100288762",
+          "name": "MRA iP17 Pro Max Magslim Case Matte",
+          "oldStock": 5,
+          "newStock": 4,
+          "delta": -1
+        },
+        {
+          "sku": "8100305179",
+          "name": "APP IPHONE 18 PRO MAX TE CASE BLACK",
+          "oldStock": 5,
+          "newStock": 4,
+          "delta": -1
+        },
+        {
+          "sku": "8100305626",
+          "name": "iPhone 18 Pro 256GB Burgundy",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        }
+      ],
+      "hash": "0cc73096",
+      "durationMs": 1358,
+      "summary": "Stock rows -7 · Main Stock -38 · 18 SKU stok berubah"
+    },
     {
       "id": "SRV-MYBCZKIH",
       "timestamp": "2026-12-31T09:25:52.328Z",
