@@ -125,7 +125,9 @@ const state = {
       draftItems: [],
       draftInitialized: false,
       search: '',
-      category: 'all',
+      category: 'Device',
+      onlyAvailable: false,
+      manualPage: 1,
       selectedSku: '',
       storeFilter: 'all',
       stockSort: 'desc',
@@ -1592,7 +1594,13 @@ function bindGlobalListeners() {
     const manualCheckBtn = target.closest('[data-manual-check-sku]');
     if (manualCheckBtn) {
       e.stopPropagation();
-      state.ui.request.selectedSku = manualCheckBtn.dataset.manualCheckSku;
+      const sku = manualCheckBtn.dataset.manualCheckSku;
+      const prod = state.model?.products.find((p) => p.sku === sku);
+      state.ui.request.selectedSku = sku;
+      state.ui.request.category = 'all';
+      state.ui.request.onlyAvailable = false;
+      state.ui.request.search = prod ? prod.name : sku;
+      state.ui.request.manualPage = 1;
       state.ui.page = 'request';
       renderAll();
       return;
@@ -1721,10 +1729,31 @@ function bindGlobalListeners() {
       return;
     }
 
-    // Stock Request Transfer Mode
+    // Stock Request Transfer Mode & Direct Group List Controls
     const reqMode = target.closest('[data-req-mode]');
     if (reqMode) {
       state.ui.request.mode = reqMode.dataset.reqMode;
+      state.ui.request.storeFilter = 'all';
+      state.ui.request.manualPage = 1;
+      renderPage();
+      return;
+    }
+    const reqCat = target.closest('[data-req-cat]');
+    if (reqCat) {
+      state.ui.request.category = reqCat.dataset.reqCat;
+      state.ui.request.manualPage = 1;
+      renderPage();
+      return;
+    }
+    if (target.closest('#btn-req-only-avail')) {
+      state.ui.request.onlyAvailable = !state.ui.request.onlyAvailable;
+      state.ui.request.manualPage = 1;
+      renderPage();
+      return;
+    }
+    const reqManualPage = target.closest('[data-req-manual-page]');
+    if (reqManualPage && !reqManualPage.disabled) {
+      state.ui.request.manualPage = Number(reqManualPage.dataset.reqManualPage);
       renderPage();
       return;
     }
@@ -1891,11 +1920,28 @@ function bindPageInputs() {
   bindVal('rot-group', state.ui.rotation, 'group');
   bindVal('rot-action', state.ui.rotation, 'action');
 
-  bindVal('req-search', state.ui.request, 'search');
-  bindVal('req-category', state.ui.request, 'category');
-  bindVal('req-product-select', state.ui.request, 'selectedSku');
-  bindVal('req-store-filter', state.ui.request, 'storeFilter');
-  bindVal('req-stock-sort', state.ui.request, 'stockSort');
+  const bindManualFilter = (id, key) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const evt = el.tagName === 'INPUT' ? 'input' : 'change';
+    el.addEventListener(evt, (e) => {
+      state.ui.request[key] = e.target.value;
+      state.ui.request.manualPage = 1;
+      const focusId = el.id;
+      const cursor = el.selectionStart;
+      renderPage();
+      if (evt === 'input') {
+        const nextEl = document.getElementById(focusId);
+        if (nextEl) {
+          nextEl.focus();
+          try { nextEl.setSelectionRange(cursor, cursor); } catch {}
+        }
+      }
+    });
+  };
+  bindManualFilter('req-search', 'search');
+  bindManualFilter('req-store-filter', 'storeFilter');
+  bindManualFilter('req-stock-sort', 'stockSort');
   bindVal('req-history-status', state.ui.request, 'historyStatus');
 
   bindVal('stores-search', state.ui.stores, 'search', true);

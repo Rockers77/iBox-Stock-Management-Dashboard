@@ -246,39 +246,46 @@ export function renderRequestPage(state) {
   const addableCandidates = rec.allSourceCandidates.filter((c) => !selectedSkuSet.has(c.sku));
   const meetsMin3 = draftItems.length >= 3;
 
-  // Manual check candidates (Other Stores & DCs)
+  // Determine target stores / DCs shown based on transfer mode + store filter
+  const targetLocations = model.locations.filter((loc) => {
+    if (loc.type === 'main_store') return false;
+    if (rq.mode === 'store_to_store' && loc.type === 'dc') return false;
+    if ((rq.mode === 'store_to_dc' || rq.mode === 'dc_to_store') && loc.type === 'other_store') return false;
+    if (rq.storeFilter !== 'all' && loc.code !== rq.storeFilter) return false;
+    return true;
+  });
+
+  // Manual check full list of items for selected group/category (no per-type dropdown needed!)
   const q = String(rq.search || ui.globalSearch || '').trim().toLowerCase();
-  const candidates = model.products
+  const getTargetStockSum = (p) =>
+    targetLocations.reduce((sum, loc) => sum + (p.byLocation[loc.code]?.actual ?? 0), 0);
+
+  const manualList = model.products
     .filter((p) => {
       if (rq.category !== 'all') {
         if (rq.category === 'Device' && p.productGroup !== 'Device') return false;
         else if (rq.category === 'Accessories' && p.productGroup !== 'Accessories') return false;
         else if (!['Device', 'Accessories'].includes(rq.category) && p.category !== rq.category) return false;
       }
-      if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q)) return false;
+      if (rq.onlyAvailable && getTargetStockSum(p) <= 0) return false;
+      if (q && !p.name.toLowerCase().includes(q) && !p.sku.toLowerCase().includes(q) && !p.category.toLowerCase().includes(q)) {
+        return false;
+      }
       return true;
     })
     .sort((a, b) => {
-      if (rq.sort === 'area_stock_desc') return (b.otherStoresStock + b.dcStock) - (a.otherStoresStock + a.dcStock);
-      if (rq.sort === 'main_stock_asc') return a.mainStock - b.mainStock || b.urgencyScore - a.urgencyScore;
-      return b.urgencyScore - a.urgencyScore || b.areaTotalStock - a.areaTotalStock;
+      const sa = getTargetStockSum(a);
+      const sb = getTargetStockSum(b);
+      if (rq.stockSort === 'asc') return sa - sb || a.mainStock - b.mainStock;
+      if (rq.stockSort === 'main_asc') return a.mainStock - b.mainStock || sb - sa;
+      return sb - sa || b.urgencyScore - a.urgencyScore;
     });
 
-  let selected = model.products.find((p) => p.sku === rq.selectedSku);
-  if (!selected) {
-    selected =
-      candidates.find((p) => (p.status === 'Stockout' || p.status === 'Shortage') && p.availableSources.length > 0) ||
-      candidates[0] ||
-      model.products[0];
-  }
+  const manualPageSize = 30;
+  const manualTotalPages = Math.max(1, Math.ceil(manualList.length / manualPageSize));
+  const manualPage = Math.min(Math.max(1, rq.manualPage || 1), manualTotalPages);
+  const manualPageRows = manualList.slice((manualPage - 1) * manualPageSize, manualPage * manualPageSize);
 
-  const transferRows = selected
-    ? getTransferComparisonRows(model, selected, rq.mode, rq.storeFilter).sort((a, b) =>
-        rq.stockSort === 'asc' ? a.stock - b.stock : b.stock - a.stock,
-      )
-    : [];
-
-  const recommendedSource = selected?.availableSources?.[0] || null;
   const filteredHistory =
     rq.historyStatus === 'all' ? requests : requests.filter((r) => r.status === rq.historyStatus);
 
@@ -403,13 +410,13 @@ export function renderRequestPage(state) {
       </div>
     </article>
 
-    <!-- 2. Manual Stock Check — Other Stores & Distribution Centers (X148, BI42, BI07) -->
+    <!-- 2. Manual Stock Check — Direct Group List for Other Stores & Distribution Centers -->
     <div class="card" style="margin-bottom:18px">
       <div class="card-header">
         <div>
           <h2 class="card-title">Cek Manual Stok Toko Lain &amp; Distribution Center</h2>
           <p class="card-subtitle">
-            Pengecekan manual stok untuk <strong>X148 (Buton)</strong>, <strong>BI42 (DC Kendari)</strong>, <strong>BI07 (DC Makassar)</strong>, dan <strong>X235</strong> · Sales &amp; DOS toko lain/DC selalu <strong>N/A</strong>
+            Pilih grup produk (iPhone, iPad, MacBook, Apple Watch, Accessories) untuk langsung menampilkan seluruh list item beserta stok di <strong>${escapeHtml(targetLocations.map((l) => l.code).join(', ') || 'Toko/DC')}</strong> · Sales &amp; DOS toko lain/DC selalu <strong>N/A</strong>
           </p>
         </div>
         <div class="segmented" role="group" aria-label="Transfer Mode">
@@ -419,111 +426,133 @@ export function renderRequestPage(state) {
         </div>
       </div>
 
-      <!-- Product Search & Filters -->
+      <!-- Direct Category / Device Group Pills (No per-product dropdown!) -->
+      <div class="filter-bar" style="margin-bottom:12px">
+        <div class="segmented" role="group" aria-label="Product Group Filter" style="flex-wrap:wrap">
+          ${[
+            { val: 'Device', label: 'All Device' },
+            { val: 'iPhone', label: 'iPhone' },
+            { val: 'iPad', label: 'iPad' },
+            { val: 'MacBook', label: 'MacBook' },
+            { val: 'Apple Watch', label: 'Apple Watch' },
+            { val: 'Accessories', label: 'Accessories' },
+            { val: 'all', label: 'All' },
+          ]
+            .map(
+              (g) =>
+                `<button data-req-cat="${g.val}" class="${rq.category === g.val ? 'active' : ''}">${g.label}</button>`,
+            )
+            .join('')}
+        </div>
+
+        <div class="filter-group">
+          <button id="btn-req-only-avail" class="btn btn-sm ${rq.onlyAvailable ? 'btn-primary' : 'btn-secondary'}">
+            ${rq.onlyAvailable ? '✓ Ada Stok di Toko/DC' : 'Tampilkan Ada Stok Saja'}
+          </button>
+        </div>
+      </div>
+
+      <!-- Search, Store Filter & Sort -->
       <div class="filter-bar">
         <div class="filter-group" style="flex:1">
-          <input id="req-search" class="input" type="search" placeholder="Cari produk untuk cek manual di toko/DC lain…" value="${escapeHtml(rq.search)}" style="width:260px" />
-          <select id="req-category" class="select">
-            <option value="all" ${rq.category === 'all' ? 'selected' : ''}>All Categories</option>
-            <option value="Device" ${rq.category === 'Device' ? 'selected' : ''}>All Device</option>
-            <option value="Accessories" ${rq.category === 'Accessories' ? 'selected' : ''}>All Accessories</option>
-            ${model.categories.device.map((c) => `<option value="${escapeHtml(c)}" ${rq.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
-          </select>
-          <select id="req-product-select" class="select" style="max-width:360px;flex:1" aria-label="Select Product">
-            ${candidates
-              .slice(0, 120)
-              .map(
-                (p) =>
-                  `<option value="${escapeHtml(p.sku)}" ${selected && p.sku === selected.sku ? 'selected' : ''}>${escapeHtml(p.name)} — Main: ${p.mainStock} | Area/DC: ${p.otherStoresStock + p.dcStock}</option>`,
-              )
-              .join('')}
-          </select>
+          <input id="req-search" class="input" type="search" placeholder="Filter nama produk atau SKU di dalam grup ini…" value="${escapeHtml(rq.search)}" style="width:290px" />
+          <span style="font-size:12px;color:var(--text-muted)"><strong>${fmtInt(manualList.length)}</strong> item ditemukan</span>
         </div>
 
         <div class="filter-group">
           <select id="req-store-filter" class="select" aria-label="Filter Store or DC">
-            <option value="all" ${rq.storeFilter === 'all' ? 'selected' : ''}>All Stores / DC</option>
-            ${model.locations.map((l) => `<option value="${escapeHtml(l.code)}" ${rq.storeFilter === l.code ? 'selected' : ''}>${escapeHtml(l.code)} — ${escapeHtml(l.name)}</option>`).join('')}
+            <option value="all" ${rq.storeFilter === 'all' ? 'selected' : ''}>All Target (${rq.mode === 'store_to_store' ? 'X235 & X148' : 'BI42 & BI07'})</option>
+            ${model.locations
+              .filter((l) => {
+                if (l.type === 'main_store') return false;
+                if (rq.mode === 'store_to_store') return l.type === 'other_store';
+                return l.type === 'dc';
+              })
+              .map((l) => `<option value="${escapeHtml(l.code)}" ${rq.storeFilter === l.code ? 'selected' : ''}>${escapeHtml(l.code)} — ${escapeHtml(l.name)}</option>`)
+              .join('')}
           </select>
           <select id="req-stock-sort" class="select" aria-label="Sort by Stock">
-            <option value="desc" ${rq.stockSort === 'desc' ? 'selected' : ''}>Sort Stock: High → Low</option>
-            <option value="asc" ${rq.stockSort === 'asc' ? 'selected' : ''}>Sort Stock: Low → High</option>
+            <option value="desc" ${rq.stockSort === 'desc' ? 'selected' : ''}>Sort Target Stock: High → Low</option>
+            <option value="asc" ${rq.stockSort === 'asc' ? 'selected' : ''}>Sort Target Stock: Low → High</option>
+            <option value="main_asc" ${rq.stockSort === 'main_asc' ? 'selected' : ''}>Sort Main Stock: Kosong Dulu</option>
           </select>
         </div>
       </div>
 
       ${
-        selected
-          ? `
-        <div class="info-banner" style="background:var(--bg-surface-subtle);border-color:var(--border-soft);color:var(--text-primary)">
-          <div>
-            <div style="font-size:14px;font-weight:700">${escapeHtml(selected.name)} <span style="font-weight:500;color:var(--text-muted)">(${escapeHtml(selected.sku)})</span></div>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:3px">
-              Main Stock: <strong>${fmtInt(selected.mainStock)}</strong> ·
-              Required: <strong>${selected.requiredStock !== null ? fmtInt(selected.requiredStock) : 'N/A'}</strong> ·
-              Shortage: <strong style="color:var(--stockout-fg)">${fmtInt(selected.shortageQty)}</strong> ·
-              ${statusBadge(selected.status)}
-            </div>
-          </div>
-          <div style="text-align:right">
-            <div style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.04em">Available Source</div>
-            <div style="font-size:12.5px;font-weight:700;color:var(--blue-600);margin-top:2px">
-              ${
-                recommendedSource
-                  ? `${escapeHtml(recommendedSource.code)} — ${escapeHtml(recommendedSource.name)} (${fmtInt(recommendedSource.stock)} avail)`
-                  : 'No Area / DC Stock — Order Replenishment'
-              }
-            </div>
-          </div>
-        </div>
-
-        <div class="table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Store / DC Name</th>
-                <th class="num">Stock</th>
-                <th class="num">Sales</th>
-                <th class="num">DOS</th>
-                <th style="text-align:right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${transferRows
-                .map(
-                  (row) => `
-                <tr>
-                  <td>
-                    <div style="display:flex;align-items:center;gap:8px">
-                      <strong>${escapeHtml(row.name)}</strong>
-                      <span class="badge badge-no-dot ${row.isMain ? 'badge-blue' : row.code === 'X235' ? 'badge-healthy' : row.type === 'dc' ? 'badge-overstock' : 'badge-na'}">
-                        ${row.isMain ? 'Main Store' : row.code === 'X235' ? 'Nearest · Auto' : row.type === 'dc' ? 'DC · Manual' : 'Store · Manual'} · ${escapeHtml(row.code)}
-                      </span>
-                    </div>
-                  </td>
-                  <td class="num"><strong style="font-size:14px">${fmtInt(row.stock)}</strong></td>
-                  <td class="num">${fmtNullableInt(row.sales)}</td>
-                  <td class="num">${fmtDos(row.dos)}</td>
-                  <td style="text-align:right">
-                    ${
-                      row.isMain
-                        ? `<span style="font-size:12px;color:var(--text-muted)">Requesting Store</span>`
-                        : row.code === 'X235' && row.canSupply
-                          ? `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(selected.sku)}">+ Add to X235 Template</button>`
-                          : row.canSupply
-                            ? `<button class="btn btn-secondary btn-sm" data-quick-request="${escapeHtml(selected.sku)}" data-source-code="${escapeHtml(row.code)}">Manual Request (${escapeHtml(row.code)})</button>`
-                            : `<span class="badge badge-na badge-no-dot">Out of Stock</span>`
-                    }
-                  </td>
-                </tr>
-              `,
-                )
-                .join('')}
-            </tbody>
-          </table>
-        </div>
-      `
-          : `<div class="empty-state"><h4>Pilih produk untuk cek stok manual antar toko &amp; DC</h4></div>`
+        manualPageRows.length === 0
+          ? `<div class="empty-state"><h4>Tidak ada produk yang cocok</h4><p>Coba ubah filter grup, kata kunci pencarian, atau nonaktifkan filter "Ada Stok Saja".</p></div>`
+          : `<div class="table-scroll">
+               <table class="data-table compact">
+                 <thead>
+                   <tr>
+                     <th>Article Description</th>
+                     <th class="num">${escapeHtml(model.meta.mainStoreCode)} Stock</th>
+                     <th class="num">${escapeHtml(model.meta.mainStoreCode)} Sales</th>
+                     <th class="num">${escapeHtml(model.meta.mainStoreCode)} DOS</th>
+                     ${targetLocations
+                       .map(
+                         (loc) =>
+                           `<th class="num" title="${escapeHtml(loc.rawName)}">${escapeHtml(loc.code)} Stock<div style="font-size:9.5px;font-weight:500;text-transform:none">Sales/DOS: N/A</div></th>`,
+                       )
+                       .join('')}
+                     <th style="text-align:right">Quick Request</th>
+                   </tr>
+                 </thead>
+                 <tbody>
+                   ${manualPageRows
+                     .map((p) => {
+                       const actionButtons = targetLocations
+                         .filter((loc) => (p.byLocation[loc.code]?.actual ?? 0) > 0)
+                         .map((loc) =>
+                           loc.code === 'X235'
+                             ? `<button class="btn btn-soft btn-sm" data-add-to-draft="${escapeHtml(p.sku)}" title="Tambah ke Template Auto-Rotasi X235">+ X235</button>`
+                             : `<button class="btn btn-secondary btn-sm" data-quick-request="${escapeHtml(p.sku)}" data-source-code="${escapeHtml(loc.code)}" title="Create Request & Auto-Download dari ${escapeHtml(loc.code)}">Req ${escapeHtml(loc.code)}</button>`,
+                         );
+                       return `
+                         <tr class="clickable" data-open-product="${escapeHtml(p.sku)}">
+                           <td>
+                             <div class="product-cell-name" style="max-width:290px" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
+                             <div class="product-cell-sku" style="display:flex;align-items:center;gap:6px;margin-top:2px">
+                               <span>${escapeHtml(p.sku)} · ${escapeHtml(p.category)}</span>
+                               ${statusBadge(p.status)}
+                             </div>
+                           </td>
+                           <td class="num">${p.mainStock === 0 ? `<span class="stock-zero-pill">0</span>` : `<strong>${fmtInt(p.mainStock)}</strong>`}</td>
+                           <td class="num">${fmtInt(p.salesLookbackQty)}</td>
+                           <td class="num">${fmtDos(p.dos)}</td>
+                           ${targetLocations
+                             .map((loc) => {
+                               const qty = p.byLocation[loc.code]?.actual ?? 0;
+                               return `<td class="num">${
+                                 qty > 0
+                                   ? `<span class="stock-avail-pill">${fmtInt(qty)}</span>`
+                                   : `<span style="color:var(--text-muted)">0</span>`
+                               }</td>`;
+                             })
+                             .join('')}
+                           <td style="text-align:right;white-space:nowrap">
+                             ${
+                               actionButtons.length
+                                 ? `<div style="display:inline-flex;gap:5px">${actionButtons.join('')}</div>`
+                                 : `<span class="badge badge-na badge-no-dot">Out of Stock</span>`
+                             }
+                           </td>
+                         </tr>
+                       `;
+                     })
+                     .join('')}
+                 </tbody>
+               </table>
+             </div>
+             <div class="pagination-bar">
+               <div>Menampilkan ${(manualPage - 1) * manualPageSize + 1}–${Math.min(manualPage * manualPageSize, manualList.length)} dari ${fmtInt(manualList.length)} item</div>
+               <div class="filter-group">
+                 <button class="btn btn-secondary btn-sm" data-req-manual-page="${manualPage - 1}" ${manualPage <= 1 ? 'disabled' : ''}>Previous</button>
+                 <span style="font-weight:600">Page ${manualPage} / ${manualTotalPages}</span>
+                 <button class="btn btn-secondary btn-sm" data-req-manual-page="${manualPage + 1}" ${manualPage >= manualTotalPages ? 'disabled' : ''}>Next</button>
+               </div>
+             </div>`
       }
     </div>
 
