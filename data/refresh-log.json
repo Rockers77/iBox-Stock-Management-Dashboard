@@ -1,8 +1,29 @@
 {
   "spreadsheetId": "1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ",
   "spreadsheetName": "Dashboard 2",
-  "updatedAt": "2027-01-02T01:59:15.584Z",
+  "updatedAt": "2027-01-02T09:08:27.002Z",
   "entries": [
+    {
+      "id": "SRV-MYE78V9T",
+      "timestamp": "2027-01-02T09:08:27.002Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1793,
+      "salesRows": 6325,
+      "mainTotalStock": 5330,
+      "totalSalesQty": 6075,
+      "maxSalesDate": "2027-01-01",
+      "stockRowsDelta": 0,
+      "salesRowsDelta": 37,
+      "mainStockDelta": 0,
+      "salesQtyDelta": 37,
+      "changedSkus": [],
+      "hash": "6125c68d",
+      "durationMs": 2035,
+      "summary": "Sales rows +37 · Sales qty +37 · Latest date → 2027-01-01"
+    },
     {
       "id": "SRV-MYDRWXBR",
       "timestamp": "2027-01-02T01:59:15.584Z",
