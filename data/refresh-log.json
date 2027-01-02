@@ -1,8 +1,135 @@
 {
   "spreadsheetId": "1oOqQJw0H3hk3Za1bTrgevljFBx2BGJWWjJXVZfJzZJQ",
   "spreadsheetName": "Dashboard 2",
-  "updatedAt": "2027-01-01T20:52:20.238Z",
+  "updatedAt": "2027-01-02T01:59:15.584Z",
   "entries": [
+    {
+      "id": "SRV-MYDRWXBR",
+      "timestamp": "2027-01-02T01:59:15.584Z",
+      "origin": "server",
+      "trigger": "GitHub Actions",
+      "syncMode": "public-csv",
+      "status": "Data Updated",
+      "stockRows": 1793,
+      "salesRows": 6288,
+      "mainTotalStock": 5330,
+      "totalSalesQty": 6038,
+      "maxSalesDate": "2026-12-31",
+      "stockRowsDelta": 0,
+      "salesRowsDelta": 0,
+      "mainStockDelta": -47,
+      "salesQtyDelta": 0,
+      "changedSkus": [
+        {
+          "sku": "2200001455",
+          "name": "IBOX SHOPPING BAG REGULER",
+          "oldStock": 1967,
+          "newStock": 1945,
+          "delta": -22
+        },
+        {
+          "sku": "8100020591",
+          "name": "APP 20W USB-C POWER ADAPTER-ITS (NEW)",
+          "oldStock": 127,
+          "newStock": 119,
+          "delta": -8
+        },
+        {
+          "sku": "2200001456",
+          "name": "IBOX SHOPPING BAG LARGE",
+          "oldStock": 387,
+          "newStock": 382,
+          "delta": -5
+        },
+        {
+          "sku": "8100122762",
+          "name": "iPhone 15 128GB Blue",
+          "oldStock": 11,
+          "newStock": 7,
+          "delta": -4
+        },
+        {
+          "sku": "8100305642",
+          "name": "iPhone 18 Pro Max 256GB Burgundy",
+          "oldStock": 3,
+          "newStock": 0,
+          "delta": -3
+        },
+        {
+          "sku": "8100305643",
+          "name": "iPhone 18 Pro Max 256GB Glacier",
+          "oldStock": 14,
+          "newStock": 11,
+          "delta": -3
+        },
+        {
+          "sku": "8100122760",
+          "name": "iPhone 15 128GB Pink",
+          "oldStock": 9,
+          "newStock": 7,
+          "delta": -2
+        },
+        {
+          "sku": "8100034085",
+          "name": "LMA Platinum TG For iPhone 17 Pro Max",
+          "oldStock": 43,
+          "newStock": 42,
+          "delta": -1
+        },
+        {
+          "sku": "8100142860",
+          "name": "APP USB-C TO LIGHTNING CABLE (1 M)",
+          "oldStock": 11,
+          "newStock": 10,
+          "delta": -1
+        },
+        {
+          "sku": "8100226632",
+          "name": "APP APPLE THUNDERBOLT 5 PRO CABLE (1M)-I",
+          "oldStock": 8,
+          "newStock": 7,
+          "delta": -1
+        },
+        {
+          "sku": "8100226822",
+          "name": "iPhone 17 Pro Max 256GB Cosmic Orange",
+          "oldStock": 8,
+          "newStock": 7,
+          "delta": -1
+        },
+        {
+          "sku": "8100227176",
+          "name": "APP WATCH SE 3 44 MI AL MI SB ML GPS",
+          "oldStock": 1,
+          "newStock": 2,
+          "delta": 1
+        },
+        {
+          "sku": "8100261518",
+          "name": "iPad Air 11 (M4) Wifi 128GB Blue",
+          "oldStock": 1,
+          "newStock": 0,
+          "delta": -1
+        },
+        {
+          "sku": "8100261731",
+          "name": "MB NEO 13 SLV/8GB/256GB",
+          "oldStock": 4,
+          "newStock": 3,
+          "delta": -1
+        },
+        {
+          "sku": "8100305625",
+          "name": "iPhone 18 Pro 256GB Silver",
+          "oldStock": 2,
+          "newStock": 1,
+          "delta": -1
+        }
+      ],
+      "hash": "96df0887",
+      "durationMs": 2632,
+      "summary": "Main Stock -47 · 21 SKU stok berubah"
+    },
     {
       "id": "SRV-MYDGY7YK",
       "timestamp": "2027-01-01T20:52:20.238Z",
